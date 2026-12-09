@@ -31,7 +31,14 @@ static void controllerTask(void *) {
 void setup() {
     gm_outputs_off();
     const uint32_t flags = RCC->CSR;
+    // On the U5, LSION lives in RCC->BDCR, which ignores writes until backup-domain access is enabled. The generic
+    // U585 variant's SystemClock_Config never enables it, so IWatchdog.begin() would spin forever waiting for the LSI,
+    // with the watchdog not yet running (seen on the bench: USB enumerated, nothing after). Open the backup domain
+    // only for the LSI start, then close it again.
+    __HAL_RCC_PWR_CLK_ENABLE();
+    HAL_PWR_EnableBkUpAccess();
     IWatchdog.begin(WATCHDOG_TIMEOUT_US);
+    HAL_PWR_DisableBkUpAccess();
     if (!coffee::configureOptions(flags))
         coffee::inhibit(coffee::Options);
     else
