@@ -45,7 +45,11 @@ class GaggiMateController {
     void updateDualBoilerOutputs(unsigned long now);
     void handlePing();
     void handlePingTimeout(void);
+#ifdef ARDUINO_ARCH_STM32
+    void stopOutputs(coffee::Fault reason = coffee::Update);
+#else
     void stopOutputs();
+#endif
     void thermalRunawayShutdown(void);
     void startPidAutotune(void);
     void stopPidAutotune(void);

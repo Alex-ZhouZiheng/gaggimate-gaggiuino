@@ -11,6 +11,16 @@
 #include <functional>
 #include <memory>
 
+// The HardwareSerial instance enableUart() uses by default.
+#ifndef GM_UART_DEFAULT_PORT
+#define GM_UART_DEFAULT_PORT Serial1
+#endif
+#ifdef ARDUINO_ARCH_STM32
+using GmUartPort = Uart; // STM32duino's concrete serial class (arduino::HardwareSerial lacks pin routing)
+#else
+using GmUartPort = HardwareSerial;
+#endif
+
 // Controller-side protocol facade: owns the links + Endpoint, exposes semantic sends and typed command callbacks;
 // pushes SystemInfo to the display on connect. BLE and (if wired) UART are offered in parallel, UART wins when it is up.
 class GaggiMateServer {
@@ -35,7 +45,8 @@ class GaggiMateServer {
     GaggiMateServer();
 
     // Adds a wired link on `port`; call before init().
-    void enableUart(uint8_t rxPin, uint8_t txPin, HardwareSerial &port = Serial1, uint32_t baud = gm_uart::DEFAULT_BAUD);
+    void enableUart(uint8_t rxPin, uint8_t txPin, GmUartPort &port = GM_UART_DEFAULT_PORT,
+                    uint32_t baud = gm_uart::DEFAULT_BAUD);
     // pairingWindow: let a new display replace the paired one this boot (steam switch held at power-on).
     void init(const String &deviceName, const String &hardware, const String &version, const gm::DeviceCapabilities &capabilities,
               bool pairingWindow = false);
@@ -107,7 +118,7 @@ class GaggiMateServer {
     BleServerTransport _ble;
     std::unique_ptr<UartTransport> _uart;
     std::unique_ptr<UartOtaReceiver> _uartOta;
-    HardwareSerial *_uartPort = nullptr;
+    GmUartPort *_uartPort = nullptr;
     uint8_t _uartRxPin = 0;
     uint8_t _uartTxPin = 0;
     uint32_t _uartBaud = gm_uart::DEFAULT_BAUD;

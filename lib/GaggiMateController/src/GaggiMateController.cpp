@@ -10,6 +10,9 @@
 #include <memory>
 #include <peripherals/NtcThermistor.h>
 #include <utility>
+#ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatSafety.h>
+#endif
 
 constexpr uint32_t ADDON_GEARPUMP = 7;
 constexpr uint32_t ADDON_HW_SCALE = 8;
@@ -36,7 +39,12 @@ bool GaggiMateController::isBondingSwitchOn() const {
 }
 
 void GaggiMateController::setup() {
+#ifndef ARDUINO_ARCH_STM32
     delay(5000);
+#else
+    constexpr size_t optionByteError = 7;
+    if (coffee::faults & coffee::Options) errorState = optionByteError; // reported over the normal display error channel
+#endif
     hardwareRequests = xQueueCreate(1, sizeof(gm::MachineHardwareSettings));
     configASSERT(hardwareRequests);
     detectBoard();
@@ -160,6 +168,9 @@ void GaggiMateController::setup() {
     capabilities.led_control = _config.capabilites.ledControls;
     capabilities.dual_boiler = _config.capabilites.dualBoiler;
 
+#ifdef ARDUINO_ARCH_STM32
+    coffee::bootProgress();
+#endif
     this->hardwareScale->setup();
 
     auto addAddon = [&capabilities](uint32_t type) {
@@ -179,6 +190,9 @@ void GaggiMateController::setup() {
     }
 
     // A display plugged onto the board talks over the ext header: ext4 = our RX, ext5 = our TX.
+#ifdef ARDUINO_ARCH_STM32
+    coffee::bootProgress();
+#endif
     _comms.enableUart(_config.ext4Pin, _config.ext5Pin);
     // Flash writes stall the control loops, so a UART update starts from all outputs off.
     _comms.onUpdateStart([this]() { stopOutputs(); });
@@ -211,10 +225,19 @@ void GaggiMateController::setup() {
             else if (channel < SYSTEM_LED_CHANNEL && ledController)
                 ledController->setChannel(channel, brightness);
         });
+#ifdef ARDUINO_ARCH_STM32
+    coffee::bootProgress();
+#endif
     brewTemperature->setup();
     heater->setup();
     valve->setup();
+#ifdef ARDUINO_ARCH_STM32
+    coffee::bootProgress();
+#endif
     pump->setup();
+#ifdef ARDUINO_ARCH_STM32
+    coffee::bootProgress();
+#endif
     brewBtn->setup();
     steamBtn->setup();
     if (waterBtn != nullptr) {
@@ -253,12 +276,19 @@ void GaggiMateController::setup() {
     // arrives independently (or batched together in one frame for an atomic
     // update). Control messages feed the connection watchdog via handlePing().
     _comms.onBoilerControl([this](uint8_t index, BoilerControlMode mode, float setpoint) {
+#ifdef ARDUINO_ARCH_STM32
+        const uint32_t admitted = coffee::generation[coffee::Boiler];
+#endif
         if (!_config.capabilites.dualBoiler && index > 0) {
             return;
         }
         if (_config.capabilites.dualBoiler && !hardwareSessionReady)
             return;
         Heater *target = index == 0 ? this->heater.get() : this->heater2.get();
+#ifdef ARDUINO_ARCH_STM32
+        coffee::Guard lock;
+        if (admitted != coffee::generation[coffee::Boiler]) return;
+#endif
         handlePing();
         if (errorState != ERROR_CODE_NONE || _comms.isUartUpdating()) {
             return;
@@ -276,10 +306,17 @@ void GaggiMateController::setup() {
         }
     });
     _comms.onPumpControl([this](uint8_t index, PumpControlMode mode, float power, float pressure, float flow) {
+#ifdef ARDUINO_ARCH_STM32
+        const uint32_t admitted = coffee::generation[coffee::Pump];
+#endif
         if (index != 0) { // single pump today; reject unknown devices
             ESP_LOGW(LOG_TAG, "Ignoring pump control for unsupported index %u", index);
             return;
         }
+#ifdef ARDUINO_ARCH_STM32
+        coffee::Guard lock;
+        if (admitted != coffee::generation[coffee::Pump]) return;
+#endif
         handlePing();
         if (errorState != ERROR_CODE_NONE || _comms.isUartUpdating()) {
             return;
@@ -294,13 +331,23 @@ void GaggiMateController::setup() {
         auto dimmedPump = static_cast<DimmedPump *>(pump.get());
         if (mode == PumpControlMode::Pressure) {
             dimmedPump->setPressureTarget(pressure, flow);
-        } else { // PumpControlMode::Flow
+        }
+#ifdef ARDUINO_ARCH_STM32
+        else if (mode == PumpControlMode::Flow) {
+#else
+        else { // PumpControlMode::Flow
+#endif
             dimmedPump->setFlowTarget(flow, pressure);
         }
     });
     // Binary outputs: index 0 = brew valve, index 1 = alt relay,
     // index 2 = steam refill, index 3 = steam-pressure hot-water valve.
     _comms.onRelayControl([this](uint8_t index, bool open) {
+#ifdef ARDUINO_ARCH_STM32
+        const uint32_t admitted = coffee::generation[coffee::Valve];
+        coffee::Guard lock;
+        if (admitted != coffee::generation[coffee::Valve]) return;
+#endif
         handlePing();
         if (errorState != ERROR_CODE_NONE || _comms.isUartUpdating()) {
             return;
@@ -376,12 +423,22 @@ void GaggiMateController::setup() {
         }
     });
     _comms.onAutotune([this](uint32_t testTimeSec, uint32_t windowSize, uint32_t heaterWattage) {
+#ifdef ARDUINO_ARCH_STM32
+        const uint32_t admitted = coffee::generation[coffee::Boiler];
+#endif
         if (_config.capabilites.dualBoiler && !hardwareSessionReady)
             return;
+#ifdef ARDUINO_ARCH_STM32
+        coffee::Guard lock;
+        if (admitted != coffee::generation[coffee::Boiler]) return;
+#endif
         handlePing();
         if (errorState != ERROR_CODE_NONE || _comms.isUartUpdating()) { // don't re-engage the heater while faulted
             return;
         }
+#ifdef ARDUINO_ARCH_STM32
+        if (testTimeSec > INT_MAX || windowSize > INT_MAX || heaterWattage > INT_MAX) return;
+#endif
         this->heater->autotune(static_cast<int>(testTimeSec), static_cast<int>(windowSize), static_cast<int>(heaterWattage));
     });
     _comms.onHardwareScaleTare([this]() {
@@ -433,7 +490,11 @@ void GaggiMateController::loop() {
         hardwareScale->setBrewingActive(scaleActivity);
     }
 
+#ifdef ARDUINO_ARCH_STM32
+    if (static_cast<uint32_t>(now - lastPingTime) > PING_TIMEOUT_SECONDS * 1000u) {
+#else
     if (lastPingTime < now && (now - lastPingTime) / 1000 > PING_TIMEOUT_SECONDS) {
+#endif
         handlePingTimeout();
     }
     if (_config.capabilites.dualBoiler)
@@ -453,12 +514,14 @@ void GaggiMateController::loop() {
         ESP_LOGW("GaggiMateController", "Error state: %d", errorState);
     }
     delay(_config.capabilites.dualBoiler ? 50 : 250);
+#ifndef ARDUINO_ARCH_STM32
     if (Serial.available()) {
         while (Serial.available()) {
             char c = Serial.read();
             handleSerialCommand(c);
         }
     }
+#endif
 }
 
 // Reed switch closed (state true) means water present, so report a full-tank distance.
@@ -470,6 +533,11 @@ void GaggiMateController::sendTankLevel() {
 void GaggiMateController::registerBoardConfig(ControllerConfig config) { configs.push_back(config); }
 
 void GaggiMateController::detectBoard() {
+#ifdef ARDUINO_ARCH_STM32
+    // One board per STM32 build, and its pins 11/40 are not the ESP32 detect divider: no probing.
+    _config = GAGGIUINO_COFFEEHAT_V3;
+    ESP_LOGI(LOG_TAG, "Using Board: %s", _config.name.c_str());
+#else
     constexpr int MAX_DETECT_RETRIES = 3;
     pinMode(DETECT_EN_PIN, OUTPUT);
     pinMode(DETECT_VALUE_PIN, INPUT_PULLDOWN);
@@ -494,6 +562,7 @@ void GaggiMateController::detectBoard() {
     ESP_LOGE(LOG_TAG, "No compatible board detected after %d attempts. Restarting...", MAX_DETECT_RETRIES);
     delay(5000);
     ESP.restart();
+#endif
 }
 
 void GaggiMateController::updateDualBoilerOutputs(unsigned long now) {
@@ -511,6 +580,9 @@ void GaggiMateController::updateDualBoilerOutputs(unsigned long now) {
 }
 
 void GaggiMateController::detectAddon() {
+#ifdef ARDUINO_ARCH_STM32
+    // no addon header (XL9555 gear pump board) on the CoffeeHat
+#else
     const bool sharedAdcBus = (_config.capabilites.pressure || _config.capabilites.dualBoiler) &&
                               _config.ext3Pin == _config.pressureSda && _config.ext2Pin == _config.pressureScl;
     TwoWire &bus = sharedAdcBus ? Wire1 : Wire;
@@ -529,9 +601,14 @@ void GaggiMateController::detectAddon() {
             }
         }
     }
+#endif
 }
 
 void GaggiMateController::handlePing() {
+#ifdef ARDUINO_ARCH_STM32
+    coffee::Guard lock;
+    coffee::clear(coffee::Timeout);
+#endif
     if (errorState == ERROR_CODE_TIMEOUT) {
         errorState = ERROR_CODE_NONE;
     }
@@ -541,6 +618,19 @@ void GaggiMateController::handlePing() {
 
 void GaggiMateController::clearRetainedOutputDemands() { steamRequestedSetpoint = 0.0f; }
 
+#ifdef ARDUINO_ARCH_STM32
+void GaggiMateController::stopOutputs(coffee::Fault reason) {
+    coffee::Guard lock;
+    coffee::inhibit(reason);
+    // These setters only invalidate requests and cut the pins. The task owners reset their controllers.
+    if (heater) heater->stop();
+    if (pump) {
+        pump->setPower(0);
+        if (_config.capabilites.dimming) static_cast<DimmedPump *>(pump.get())->setValveState(false);
+    }
+    if (valve) valve->set(false);
+}
+#else
 void GaggiMateController::stopOutputs() {
     clearRetainedOutputDemands();
     this->heater->stop();
@@ -557,7 +647,15 @@ void GaggiMateController::stopOutputs() {
     }
 }
 
+#endif
+
 void GaggiMateController::handlePingTimeout() {
+#ifdef ARDUINO_ARCH_STM32
+    coffee::Guard lock;
+    if (millis() - lastPingTime <= PING_TIMEOUT_SECONDS * 1000u || (coffee::faults & coffee::Timeout)) return;
+    stopOutputs(coffee::Timeout);
+    if (errorState == ERROR_CODE_NONE) errorState = ERROR_CODE_TIMEOUT;
+#else
     // Turn off the heater and pump as a safety measure
     stopOutputs();
     // A communication timeout must not turn a latched thermal fault into a recoverable error.
@@ -576,9 +674,19 @@ void GaggiMateController::handlePingTimeout() {
             _comms.disconnect();
     }
     errorState = ERROR_CODE_TIMEOUT;
+#endif
 }
 
 void GaggiMateController::thermalRunawayShutdown() {
+#ifdef ARDUINO_ARCH_STM32
+    {
+        coffee::Guard lock;
+        if (coffee::faults & coffee::Thermal) return;
+        stopOutputs(coffee::Thermal);
+        errorState = ERROR_CODE_RUNAWAY;
+    }
+    _comms.sendError(ERROR_CODE_RUNAWAY);
+#else
     if (errorState == ERROR_CODE_RUNAWAY)
         return;
     clearRetainedOutputDemands();
@@ -598,6 +706,7 @@ void GaggiMateController::thermalRunawayShutdown() {
     }
     errorState = ERROR_CODE_RUNAWAY;
     _comms.sendError(ERROR_CODE_RUNAWAY);
+#endif
 }
 
 void GaggiMateController::sendSensorData() {
@@ -755,6 +864,7 @@ void GaggiMateController::handleSerialCommand(char c) {
         ESP_LOGI("Controller", "║  └─ Temperature: %.2f", heater->getSetpoint());
         ESP_LOGI("Controller", "║");
 
+#ifdef ARDUINO_ARCH_ESP32
         size_t free = heap_caps_get_free_size(MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL);
         size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL);
         size_t total = heap_caps_get_total_size(MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL);
@@ -762,6 +872,10 @@ void GaggiMateController::handleSerialCommand(char c) {
         ESP_LOGI("Controller", "╠═ Memory");
         ESP_LOGI("Controller", "║  ├─ Heap: %d / %d (%.2f%%)", (total - free), total, (100.0f * (total - free)) / total);
         ESP_LOGI("Controller", "║  └─ Fragmentation: %.2f%%", fragmentation);
+#else
+        ESP_LOGI("Controller", "╠═ Memory");
+        ESP_LOGI("Controller", "║  └─ Free heap: %lu", static_cast<unsigned long>(ESP.getFreeHeap()));
+#endif
         ESP_LOGI("Controller", "");
     } else {
         ESP_LOGI("Controller", "Unrecognized Input! Available commands: S (Status)");

@@ -3,6 +3,12 @@
 #include "Heater.h"
 #include <cstdint>
 #include <mutex>
+#ifdef ARDUINO_ARCH_STM32
+#include <RtosMutex.h>
+using HeaterCoordinatorMutex = gm::RtosMutex; // no std::mutex without gthreads
+#else
+using HeaterCoordinatorMutex = std::mutex;
+#endif
 
 // Arbitrates brew and steam heater outputs; with coordination only one is on at a time, brew first unless steam is autotuning.
 class HeaterCoordinator {
@@ -23,7 +29,7 @@ class HeaterCoordinator {
     bool wanted[2] = {false, false};
     bool heaterCoordinationEnabled = false;
     uint32_t handoverMs = 50;
-    std::mutex mutex;
+    HeaterCoordinatorMutex mutex;
 };
 
 #endif // HEATERCOORDINATOR_H

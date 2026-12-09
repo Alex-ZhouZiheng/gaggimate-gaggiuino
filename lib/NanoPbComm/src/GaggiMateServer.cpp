@@ -5,7 +5,7 @@
 
 GaggiMateServer::GaggiMateServer() = default;
 
-void GaggiMateServer::enableUart(uint8_t rxPin, uint8_t txPin, HardwareSerial &port, uint32_t baud) {
+void GaggiMateServer::enableUart(uint8_t rxPin, uint8_t txPin, GmUartPort &port, uint32_t baud) {
     if (_uart)
         return;
     _uartPort = &port;
@@ -43,9 +43,17 @@ void GaggiMateServer::init(const String &deviceName, const String &hardware, con
                 _updateStartCb();
         });
         _uartOta->begin();
+#ifdef ARDUINO_ARCH_ESP32
         _uartPort->setRxBufferSize(gm_uart::RX_BUFFER_SIZE);
         _uartPort->setTxBufferSize(gm_uart::TX_BUFFER_SIZE);
         _uartPort->begin(_uartBaud, SERIAL_8N1, _uartRxPin, _uartTxPin);
+#else
+        // STM32duino: ring buffer sizes are compile time (SERIAL_RX_BUFFER_SIZE / SERIAL_TX_BUFFER_SIZE), pins are
+        // Arduino pin numbers routed before begin().
+        _uartPort->setRx(_uartRxPin);
+        _uartPort->setTx(_uartTxPin);
+        _uartPort->begin(_uartBaud, SERIAL_8N1);
+#endif
         _uart->begin();
         ESP_LOGI("GaggiMateServer", "Display link on UART rx=%u tx=%u @ %u baud", _uartRxPin, _uartTxPin,
                  static_cast<unsigned>(_uartBaud));
@@ -56,10 +64,12 @@ void GaggiMateServer::init(const String &deviceName, const String &hardware, con
         ESP_LOGE("GaggiMateServer", "Failed to create pump task; comms will not run");
         return;
     }
+#ifdef ARDUINO_ARCH_ESP32
     if (_uart) {
         TaskHandle_t task = _taskHandle;
         _uartPort->onReceive([task]() { xTaskNotifyGive(task); });
     }
+#endif // elsewhere no RX callback: the 15 ms pump timeout drains the RX ring buffer
 }
 
 // The wire keeps listening while BLE carries the session; once it is up, the radio link goes away and stops advertising.

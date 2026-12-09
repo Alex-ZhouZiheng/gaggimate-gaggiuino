@@ -303,4 +303,50 @@ const ControllerConfig GM_MAX_REV10 = {.name = "GaggiMate Max Rev 1.x",
                                        .pressureControlRate = PressureControlRate::Hz60,
                                        .ntcTiming = {{{}, {}, {100, 1120.355f}, {100, 1120.355f}}}};
 
+
+#ifdef ARDUINO_ARCH_STM32
+#include <Arduino.h> // pin names (PA0 ...)
+
+// Gaggiuino CoffeeHat PCB v3.0 (STM32U585CI). Pins are STM32duino Arduino pin names; the map comes from the
+// reverse-engineered original firmware (PROJECT_BRIEF.md section 4.2) and still needs checking on the board.
+// 0 is a real pin here (D0 = PA0, the zero-cross input), so anything absent is GM_PIN_NONE, never 0.
+constexpr uint8_t GM_PIN_NONE = 0xFF;
+#include <CoffeeHatPins.h>
+const ControllerConfig GAGGIUINO_COFFEEHAT_V3 = {.name = "Gaggiuino CoffeeHat v3",
+                                                 .autodetectValue = 0xFFFF, // no divider; selected at build time
+                                                 .heaterPin = coffee::boilerPin,         // J9 SSR, high = on
+                                                 .altPin = GM_PIN_NONE,
+                                                 .altOn = 1,
+                                                 .pumpPin = coffee::gatePin,      // J12 triac gate
+                                                 .pumpSensePin = coffee::zeroPin, // J12 zero cross, falling edge
+                                                 .pumpOn = 1,
+                                                 .valvePin = coffee::valvePin, // J13 three-way solenoid, high = open
+                                                 .valveOn = 1,
+                                                 .pressureScl = PB6, // J6 via ADS1015 @0x48 on I2C1
+                                                 .pressureSda = PB7,
+                                                 .maxSckPin = PA5, // J4 thermocouple, MAX31855 format
+                                                 .maxCsPin = PA6,
+                                                 .maxMisoPin = PB4,
+                                                 .brewButtonPin = PC14,  // J7 B, active low
+                                                 .steamButtonPin = PC15, // J7 S, active low
+                                                 .waterButtonPin = PB15, // J5 hot water switch, active low
+                                                 .scaleClkPin = PB0,     // J8 load cells
+                                                 .scaleDat0Pin = PB8,
+                                                 .scaleDat1Pin = PB9,
+                                                 .sunriseSclPin = 0, // the J2 LED sits on I2C1, not a soft-I2C port
+                                                 .sunriseSdaPin = 0,
+                                                 .ext1Pin = GM_PIN_NONE,
+                                                 .ext2Pin = GM_PIN_NONE,
+                                                 .ext3Pin = GM_PIN_NONE,
+                                                 .ext4Pin = PA3, // J1 display link: USART2 RX
+                                                 .ext5Pin = PA2, // J1 display link: USART2 TX
+                                                 .capabilites =
+                                                     {
+                                                         .dimming = true,
+                                                         .pressure = true,
+                                                     },
+                                                 .adcRates = {250, 0, 0, 0},
+                                                 .pressureControlRate = PressureControlRate::Hz50};
+#endif // ARDUINO_ARCH_STM32
+
 #endif // CONTROLLERCONFIG_H

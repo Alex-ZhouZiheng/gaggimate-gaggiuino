@@ -1,3 +1,6 @@
+#include "../CommConfig.h"
+#if GM_HAS_BLE // whole file: NimBLE only
+
 #include "BleServerTransport.h"
 #include <Preferences.h>
 
@@ -297,3 +300,5 @@ void BleServerTransport::onWrite(NimBLECharacteristic *characteristic) {
 void BleServerTransport::onSubscribe(NimBLECharacteristic *pCharacteristic, ble_gap_conn_desc *desc, uint16_t subValue) {
     emitConnection(true);
 }
+
+#endif // GM_HAS_BLE

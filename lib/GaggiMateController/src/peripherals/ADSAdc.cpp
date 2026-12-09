@@ -1,5 +1,8 @@
 #include "ADSAdc.h"
 #include "Wire.h"
+#ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatSafety.h>
+#endif
 
 ADSAdc::ADSAdc(uint8_t sda_pin, uint8_t scl_pin, AdcRates rates, SemaphoreHandle_t sharedBusMutex)
     : _sharedBusMutex(sharedBusMutex), _sda_pin(sda_pin), _scl_pin(scl_pin), _rates(rates), taskHandle(nullptr) {}
@@ -15,14 +18,28 @@ void ADSAdc::setup() {
         return;
     }
     Wire1.begin(_sda_pin, _scl_pin, ADC_I2C_CLOCK_HZ);
-    ESP_LOGV(LOG_TAG, "Initializing ADS1115 on SDA: %d, SCL: %d", _sda_pin, _scl_pin);
+    ESP_LOGV(LOG_TAG, "Initializing ADS1x15 on SDA: %d, SCL: %d", _sda_pin, _scl_pin);
     delay(100);
-    ads = new ADS1115(0x48, &Wire1);
+    ads = new ControllerAds(0x48, &Wire1);
     if (!ads->begin()) {
-        ESP_LOGE(LOG_TAG, "Failed to initialize ADS1115");
+        ESP_LOGE(LOG_TAG, "Failed to initialize ADS1x15");
         return;
     }
     ads->setGain(0);
+#ifdef ARDUINO_ARCH_STM32
+    ads->setDataRate(4);
+    ads->setMode(0);
+    ads->setComparatorMode(0);
+    ads->setComparatorLatch(0);
+    ads->setComparatorPolarity(1);
+    ads->setComparatorQueConvert(3);
+    ads->requestADC(0);
+    if (ads->getError() != ADS1X15_OK)
+        return;
+    delay(2);
+    coffee::expectAdcTask();
+    xTaskCreate(loopTask, "ADS1015", configMINIMAL_STACK_SIZE * 4, this, 1, &taskHandle);
+#else
     ads->setDataRate(7); // ADS1115 maximum: 860 SPS (~1.16 ms/conversion)
     ads->setMode(1);
     const esp_timer_create_args_t args = {.callback = onTick, .arg = this, .dispatch_method = ESP_TIMER_TASK, .name = "ADSAdc"};
@@ -42,9 +59,15 @@ void ADSAdc::setup() {
         return;
     }
     xTaskNotifyGive(taskHandle);
+#endif
 }
 
 void ADSAdc::loop() {
+#ifdef ARDUINO_ARCH_STM32
+    int reading = ads->getValue();
+    if (_callback)
+        _callback(0, ads->getError() == ADS1X15_OK ? reading : INT16_MIN);
+#else
     int reading = 0;
     const uint8_t completedChannel = _currentChannel;
     bool delivered = false;
@@ -114,6 +137,7 @@ void ADSAdc::loop() {
         _errors = _late = 0;
         _reportAt = now;
     }
+#endif
 }
 
 bool ADSAdc::consumeAverage(uint8_t channel, float &average, uint16_t &count, int &minimum, int &maximum) {
@@ -138,8 +162,17 @@ void ADSAdc::registerCallback(ads_callback_t callback) { _callback = callback; }
 
 [[noreturn]] void ADSAdc::loopTask(void *arg) {
     auto *sensor = static_cast<ADSAdc *>(arg);
+#ifdef ARDUINO_ARCH_STM32
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        sensor->loop();
+        coffee::heartbeat(coffee::AdcTask);
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(4));
+    }
+#else
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         sensor->loop();
     }
+#endif
 }

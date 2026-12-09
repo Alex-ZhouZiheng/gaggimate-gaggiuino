@@ -1,3 +1,6 @@
+#include "CommConfig.h"
+#if GM_HAS_BLE // whole file: NimBLE only
+
 #include "GaggiMateClient.h"
 #include <esp_log.h>
 
@@ -346,3 +349,5 @@ void GaggiMateClient::registerHandlers() {
             _errorCb(static_cast<int>(p.content.error.code));
     });
 }
+
+#endif // GM_HAS_BLE

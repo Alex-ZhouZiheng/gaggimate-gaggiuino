@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include <algorithm>
 #include <cmath>
+#ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatSafety.h>
+#endif
 
 Heater::Heater(TemperatureSensor *sensor, uint8_t heaterPin, const heater_error_callback_t &error_callback,
                const pid_result_callback_t &pid_callback, const heater_autotune_fail_callback_t &autotune_fail_callback)
@@ -39,6 +42,38 @@ void Heater::setupAutotune(int testTimeSec, int windowSize, int heaterWattage) {
 }
 
 void Heater::loop() {
+#ifdef ARDUINO_ARCH_STM32
+    bool reset, tune, newGains;
+    float gains[3];
+    int seconds, window, watts;
+    {
+        coffee::Guard lock;
+        reset = iterationGeneration != commandGeneration;
+        iterationGeneration = commandGeneration;
+        setpoint = requestedSetpoint;
+        tune = tunePending;
+        seconds = tuneSeconds;
+        window = tuneWindow;
+        watts = tuneWatts;
+        tunePending = false;
+        newGains = gainsPending;
+        gainsPending = false;
+        std::copy(requestedGains, requestedGains + 3, gains);
+        if (coffee::faults || commandGeneration != coffee::generation[coffee::Boiler]) {
+            setpoint = output = 0;
+            autotuning = tune = false;
+        }
+    }
+    if (newGains)
+        simplePid->setControllerPIDGains(gains[0], gains[1], gains[2], 0);
+    if (reset || newGains) {
+        simplePid->reset();
+        output = 0;
+        windowStartTime = millis();
+    }
+    if (tune)
+        setupAutotune(seconds, window, watts);
+#endif
     if (!sensor->isErrorState() && autotuning) {
         loopAutotune();
         return;
@@ -56,18 +91,42 @@ void Heater::loop() {
 }
 
 void Heater::setSetpoint(float setpoint) {
+#ifdef ARDUINO_ARCH_STM32
+    coffee::Guard lock;
+    if (coffee::faults || !std::isfinite(setpoint) || setpoint < 0 || setpoint > MAX_SAFE_TEMP || sensor->isErrorState())
+        setpoint = 0;
+    if (requestedSetpoint != setpoint || !setpoint || commandGeneration != coffee::generation[coffee::Boiler]) {
+        commandGeneration = ++coffee::generation[coffee::Boiler];
+        requestedSetpoint = setpoint;
+        autotuning = tunePending = false;
+        coffee::boilerOff();
+    }
+#else
     if (this->setpoint != setpoint) {
         this->setpoint = setpoint;
         ESP_LOGV(LOG_TAG, "Set setpoint %f°C", setpoint);
     }
+#endif
 }
 
 void Heater::setTunings(float Kp, float Ki, float Kd) {
+#ifdef ARDUINO_ARCH_STM32
+    if (!std::isfinite(Kp) || !std::isfinite(Ki) || !std::isfinite(Kd) || Kp < 0 || Ki < 0 || Kd < 0)
+        return;
+    coffee::Guard lock;
+    if (requestedGains[0] != Kp || requestedGains[1] != Ki || requestedGains[2] != Kd) {
+        requestedGains[0] = Kp;
+        requestedGains[1] = Ki;
+        requestedGains[2] = Kd;
+        gainsPending = true;
+    }
+#else
     if (simplePid->getKp() != Kp || simplePid->getKi() != Ki || simplePid->getKd() != Kd) {
         simplePid->setControllerPIDGains(Kp, Ki, Kd, 0.0f);
         simplePid->reset();
         ESP_LOGV(LOG_TAG, "Set tunings to Kp: %f, Ki: %f, Kd: %f", Kp, Ki, Kd);
     }
+#endif
 }
 
 void Heater::stop() {
@@ -88,12 +147,31 @@ void Heater::setThermalFeedforward(float *pumpFlowPtr, float incomingWaterTemp, 
 }
 
 void Heater::setFeedforwardScale(float combinedKff) {
+#ifdef ARDUINO_ARCH_STM32
+    if (!std::isfinite(combinedKff) || combinedKff < 0)
+        return;
+#endif
     this->combinedKff = combinedKff;
     ESP_LOGI(LOG_TAG, "Combined feedforward gain (Kff) set to: %.3f output units per watt", combinedKff);
 }
 
 void Heater::autotune(int testTimeSec, int windowSize, int heaterWattage) {
+#ifdef ARDUINO_ARCH_STM32
+    coffee::Guard lock;
+    if (coffee::faults || sensor->isErrorState() || sensor->safetyTemperature() >= MAX_AUTOTUNE_TEMP || testTimeSec < 30 ||
+        testTimeSec > 300 || windowSize < 4 || windowSize > 20 ||
+        (heaterWattage && (heaterWattage < 300 || heaterWattage > 1500)))
+        return;
+    commandGeneration = ++coffee::generation[coffee::Boiler];
+    requestedSetpoint = 0;
+    tuneSeconds = testTimeSec;
+    tuneWindow = windowSize;
+    tuneWatts = heaterWattage;
+    tunePending = true;
+    coffee::boilerOff();
+#else
     setupAutotune(testTimeSec, windowSize, heaterWattage);
+#endif
     autotuning = true;
 }
 
@@ -103,9 +181,22 @@ void Heater::loopPid() {
 
     // Calculate and set disturbance feedforward BEFORE PID update
     // Only apply thermal feedforward when Kf>0, valve is open, and water is flowing
+#ifdef ARDUINO_ARCH_STM32
+    float currentFlowRate, gain;
+    bool valveOpen;
+    {
+        coffee::Guard lock;
+        currentFlowRate = pumpFlowRate ? *pumpFlowRate : 0;
+        valveOpen = valveStatus && *valveStatus;
+        gain = combinedKff;
+    }
+    if (gain > 0 && currentFlowRate > 0.01f && valveOpen) {
+        float disturbanceGain = calculateDisturbanceFeedforwardGain(currentFlowRate, gain);
+#else
     if (combinedKff > 0.0f && pumpFlowRate && *pumpFlowRate > 0.01f && valveStatus && *valveStatus != 0) {
         float currentFlowRate = *pumpFlowRate; // Use raw flow rate for fast response
         float disturbanceGain = calculateDisturbanceFeedforwardGain();
+#endif
 
         // Apply smoothed temperature-based safety scaling
         float tempError = temperature - setpoint;
@@ -162,7 +253,20 @@ void Heater::loopAutotune() {
         ESP_LOGI(LOG_TAG, "Autotuner Cycle: Temperature=%.2f", temperature);
         autotuner->update(temperature, millis() / 1000.0f);
         while (autotuning && micros() - microseconds < loopInterval) {
+#ifdef ARDUINO_ARCH_STM32
+            if (iterationGeneration != coffee::generation[coffee::Boiler] || coffee::faults)
+                return;
+            if (sensor->isErrorState() || sensor->safetyTemperature() >= MAX_AUTOTUNE_TEMP) {
+                writeOutput(false);
+                autotuning = false;
+                error_callback();
+                return;
+            }
+#endif
             softPwm(TUNER_OUTPUT_SPAN);
+#ifdef ARDUINO_ARCH_STM32
+            coffee::heartbeat(coffee::HeaterTask);
+#endif
             vTaskDelay(1 / portTICK_PERIOD_MS);
         }
         if (temperature > MAX_AUTOTUNE_TEMP) {
@@ -222,6 +326,16 @@ void Heater::loopAutotune() {
              autotuneHeaterWattage, autotuner->getKff() * 1000.0f);
 }
 
+#ifdef ARDUINO_ARCH_STM32
+float Heater::getDutyCycle() const {
+    coffee::Guard lock;
+    if (coffee::faults || commandGeneration != coffee::generation[coffee::Boiler] || iterationGeneration != commandGeneration ||
+        (!autotuning && requestedSetpoint <= 0) || sensor->isErrorState() || !std::isfinite(output) ||
+        output < 0 || output > TUNER_OUTPUT_SPAN) return 0;
+    return output / TUNER_OUTPUT_SPAN * 100.0f;
+}
+#endif
+
 float Heater::softPwm(uint32_t windowSize) {
     // software PWM timer
     unsigned long msNow = millis();
@@ -230,6 +344,10 @@ float Heater::softPwm(uint32_t windowSize) {
     }
     float optimumOutput = output;
 
+#ifdef ARDUINO_ARCH_STM32
+    if (!std::isfinite(optimumOutput) || optimumOutput < 0 || optimumOutput > windowSize)
+        optimumOutput = 0;
+#endif
     requestOutput(static_cast<unsigned long>(optimumOutput) > (msNow - windowStartTime));
     return optimumOutput;
 }
@@ -241,7 +359,17 @@ void Heater::requestOutput(bool on) {
         writeOutput(on);
 }
 
-void Heater::writeOutput(bool on) { digitalWrite(heaterPin, on ? HIGH : LOW); }
+void Heater::writeOutput(bool on) {
+#ifdef ARDUINO_ARCH_STM32
+    coffee::Guard lock;
+    if (iterationGeneration != coffee::generation[coffee::Boiler]) return;
+    on = on && !coffee::faults &&
+         (requestedSetpoint > 0 || autotuning) && !sensor->isErrorState();
+    GPIOA->BSRR = 1u << (coffee::boilerBit + (on ? 0 : 16));
+#else
+    digitalWrite(heaterPin, on ? HIGH : LOW);
+#endif
+}
 
 void Heater::plot(float optimumOutput, float outputScale, uint8_t everyNth) {
     if (plotCount >= everyNth) {
@@ -251,6 +379,9 @@ void Heater::plot(float optimumOutput, float outputScale, uint8_t everyNth) {
         plotCount++;
 }
 
+#ifdef ARDUINO_ARCH_STM32
+float Heater::calculateDisturbanceFeedforwardGain(float currentFlowRate, float gain) {
+#else
 float Heater::calculateDisturbanceFeedforwardGain() {
     if (combinedKff <= 0.0f || !pumpFlowRate || *pumpFlowRate <= 0.01f) {
         return 0.0f;
@@ -258,6 +389,7 @@ float Heater::calculateDisturbanceFeedforwardGain() {
 
     float currentFlowRate = *pumpFlowRate; // Use raw flow rate for fast response
 
+#endif
     // Calculate temperature difference (target - incoming water temperature)
     float tempDelta = setpoint - incomingWaterTemp;
     if (tempDelta <= 0.0f)
@@ -268,7 +400,11 @@ float Heater::calculateDisturbanceFeedforwardGain() {
     powerPerFlowRate /= heaterEfficiency;
 
     // Apply combined Kff directly (output units per watt)
+#ifdef ARDUINO_ARCH_STM32
+    float gainPerFlowRate = powerPerFlowRate * gain;
+#else
     float gainPerFlowRate = powerPerFlowRate * combinedKff;
+#endif
 
     return gainPerFlowRate;
 }
@@ -294,6 +430,9 @@ void Heater::loopTask(void *arg) {
     auto *heater = static_cast<Heater *>(arg);
     while (true) {
         heater->loop();
+#ifdef ARDUINO_ARCH_STM32
+        coffee::heartbeat(coffee::HeaterTask);
+#endif
         xTaskDelayUntil(&lastWake, pdMS_TO_TICKS(10));
     }
 }

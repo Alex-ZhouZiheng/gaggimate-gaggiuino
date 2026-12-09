@@ -6,6 +6,13 @@
 #include "TwoStateKalmanFilter/TwoStateKalmanFilter.h"
 #include <Arduino.h>
 
+#ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatSafety.h>
+constexpr float DEFAULT_SENSOR_BAR = 12.0f;
+#else
+constexpr float DEFAULT_SENSOR_BAR = 16.0f;
+#endif
+
 // The telemetry filter consumes one pressure average per control interval.
 constexpr float PRESSURE_KF_MEASUREMENT_NOISE = 0.01f; // R, (0.1 bar)^2 incl. pump ripple
 constexpr float PRESSURE_KF_ACCEL_NOISE = 0.5f;        // Q scale; raise to track faster, lower to smooth more
@@ -14,8 +21,8 @@ constexpr int SENSOR_READ_INTERVAL_MS = 100;
 
 class PressureSensor {
   public:
-    PressureSensor(ADSAdc *adc, PressureControlRate controlRate, float pressure_scale = 16.0f, float voltage_floor = 0.5,
-                   float voltage_ceil = 4.5, uint8_t channel = 0);
+    PressureSensor(ADSAdc *adc, PressureControlRate controlRate, float pressure_scale = DEFAULT_SENSOR_BAR,
+                   float voltage_floor = 0.5, float voltage_ceil = 4.5, uint8_t channel = 0);
     ~PressureSensor() = default;
 
     void setup();
@@ -25,6 +32,10 @@ class PressureSensor {
     float getSampleTime() const { return _sampleTime; }
     float getPressure() const { return _pressure; };
     float getRawPressure() const { return _raw_pressure; };
+#ifdef ARDUINO_ARCH_STM32
+    float scale() const { return _pressure_scale; }
+    bool valid() const { return coffee::pressureFresh(); }
+#endif
     void setScale(float pressure_scale);
 
   private:

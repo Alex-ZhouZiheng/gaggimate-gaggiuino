@@ -7,7 +7,9 @@
 Controller controller;
 
 void setup() {
+#if !SUNTON8048_CONTROLLER_UART // otherwise UART0's pads carry the controller link
     Serial.begin(115200);
+#endif
     controller.setup();
 }
 

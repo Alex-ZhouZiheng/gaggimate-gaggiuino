@@ -1,6 +1,10 @@
 #ifndef DIMMEDPUMP_H
 #define DIMMEDPUMP_H
+#ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatPsm.h>
+#else
 #include "PSM.h"
+#endif
 #include "PressureController/PressureController.h"
 #include "PressureSensor.h"
 #include "Pump.h"
@@ -45,10 +49,27 @@ class DimmedPump : public Pump {
   private:
     uint8_t _ssr_pin;
     uint8_t _sense_pin;
+#ifdef ARDUINO_ARCH_STM32
+    CoffeeHatPsm _psm;
+    float reportedVolume = 0, reportedPuckFlow = 0, reportedResistance = 0;
+    int modelValve = 0;
+    struct Demand {
+        ControlMode mode = ControlMode::POWER;
+        float power = 0, pressure = 0, flow = 0;
+        uint32_t token = 0;
+    } command;
+    void commandPump(ControlMode mode, float power, float pressure, float flow);
+    bool resetController = true, tareRequested = false;
+    bool coeffPending = false, twoPointCoeff = false;
+    float coeff[4]{};
+#else
     PSM _psm;
+#endif
     PressureSensor *_pressureSensor;
     const PressureControlRate _controlRate;
+#ifndef ARDUINO_ARCH_STM32
     PressureController _pressureController;
+#endif
 
     xTaskHandle taskHandle;
 
@@ -62,6 +83,10 @@ class DimmedPump : public Pump {
     float _lastPressure = 0.0f;
     float _pumpedWater = 0.0f;
     int _valveStatus = 0;
+#ifdef ARDUINO_ARCH_STM32
+    // Its constructor reads _currentPressure. Construct after all of its backing variables.
+    PressureController _pressureController;
+#endif
     int _cps = MAX_FREQ;
     bool _binaryMode = false;
     float _minPower = 0.0f;

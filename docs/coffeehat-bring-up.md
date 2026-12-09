@@ -1,0 +1,117 @@
+# CoffeeHat v3 controller bring-up
+
+The target is the STM32U585CI CoffeeHat. Keep the mains supply disconnected throughout commissioning. Firmware first takes control of the outputs at Arduino setup. The board and its drivers determine what happens during power-up, reset and ROM DFU.
+
+## Before first power
+
+1. Isolate the loads. In STM32CubeProgrammer over USB DFU, identify the MCU and save the complete option-byte state, including OPTR, RDP, TrustZone, BOR, boot selection, watchdog and bank settings.
+2. If PA15_PUPEN is enabled, change only that user bit, reload, reconnect and compare the entire readback to the saved settings. OPTR should equal the original value with bit 28 cleared. Preserve the before/after records for this board. Power-cycle after external provisioning.
+3. On an unprovisioned board the application can perform that scoped change. It checks the full OPTR before reload and checks the expected word again after reload using a receipt in uninitialized SRAM. An OBL reset with the bit still set, an interrupted transaction, a missing/invalid receipt on OBL reset, a HAL error or a word mismatch leaves the outputs inhibited. Board error 7 is sent on the display error channel. Inspect the complete option bytes in CubeProgrammer before recovery. The development log also identifies the option fault.
+
+## Control behavior and implementation decisions
+
+| Plan section | CoffeeHat behavior |
+| --- | --- |
+| 1, 2, 8 | Setup masks interrupts, enables the GPIO clocks, preloads PA15, PA1 and PC13 low and sets push-pull outputs before starting the nominal 2 s IWDG. Fatal paths reclaim PA1 from alternate-function output, stop TIM2, issue a barrier and reset. The five fault vectors use an emergency stack. Task creation, scheduler return, allocation, stack-overflow, RTOS assert, HAL error and software restart reach safe-off. |
+| 3, 4 | PA0 falling edges qualify 50/60/100/120 edges/s over 12 consistent intervals within 5%. An initial one-second sleeping measurement never fires. PA0 AF2 TIM5_CH1 timestamps edges in hardware while EXTI0 services them at priority 4. Overcapture or service later than 250 µs revokes the command. Early glitches leave the reference intact. The driver enforces both 6 ms and 0.7 of the qualified period, loses qualification after gaps and requires a fresh command. PA1 AF1 TIM2_CH2 uses a 1 MHz counter, PWM2, CCR2=1 and one-pulse mode. An active pulse cannot be restarted by the ISR. The four CPS bands through 55, 80, 110 and above 110 select divider/width of 1/6000, 1/5000, 2/6000 and 2/5000 µs. A divided pair shares its modulation decision. |
+| 5 | PRIMASK protects command admission, final generation checks and pin writes. Boot, timeout, thermal, option, update and stalled-task inhibits compose. Timeout recovery clears the timeout bit only. Explicit stops invalidate old work. The pump and heater tasks own the control calculations and apply pending settings. Invalid demands cannot energize the outputs. The wire protocol keeps its existing ping and command semantics. |
+| 6 | The service target uses GM_LOG_LEVEL=0. The optional controller-coffeehat-dev target enables USB CDC. Producers copy bounded records into an eight-entry queue with zero wait. Only the priority-0 drain formats the records and submits whole lines to the USB queue, at most one per 10 ms; a line that does not fit is dropped and counted, never cut. Once a second the pump task logs zero-cross and gate counters (see the implementation report). USB command polling is disabled. |
+| 7 | Only the priority-4 supervisor reloads IWDG during operation. Every 25 ms it checks completed-task heartbeats. Initial limits are 100 ms for heater and pump, 750 ms for controller and thermocouple, and 350 ms for the ADC task when configured. Boot progress advances at bounded phases and completed scale samples, with a 1600 ms deadline. Startup inhibit stays set until initialized tasks have reported. A missing or failed thermocouple is not a stall: the thermocouple task reports it through the thermal shutdown path (display error), and the heater refuses stale data. A stale required task forces physical off before reload stops. |
+| 9, 10 | The timer dispatcher marks a callback running under its mutex and clears that state after return. Armed or running deletion returns INVALID_STATE. Unknown and null handles return INVALID_ARG. The legacy delay-until shim retains its scheduling behavior and callers ignore the approximate return value. |
+| 11 | I2C1 PB7/PB6 runs at 100 kHz. The ADS1015 at 0x48 continuously converts AIN0 at gain 0, rate code 4, comparator disabled. Polling is 250 Hz, conversion units are 0.003 V per signed native count and the nominal curve is (counts − 166)/111.11 bar. Readings below 0.25 V or above 4.75 V (open or shorted sensor), bus errors and a 100 ms data deadline invalidate pressure; 0.25–0.5 V reads as 0 bar and 4.5–4.75 V as full scale. Losing a valid pressure sample stream stops the current pump command once. A fresh manual-power command remains available, while pressure and flow require a fresh valid stream. Raw thermocouple overtemperature is checked before filtering. A failed temperature sample invalidates the heat command. |
+| 13 | Two equal 100 ms samples confirm a switch transition. A boot-held switch needs a confirmed release before it can report a press. |
+
+The startup object defines weak exception aliases in the same object as its vectors. The link uses both GNU ld `--wrap` for external references and `--defsym` for those vector relocations. The STM32duino timer convenience layer is disabled on CoffeeHat to reserve TIM2 and TIM5. The installed U585 pin map supplies both timer alternate functions.
+
+The display sends its saved pressure scale on connection, including the generic 16 bar default. The current frame cannot distinguish deliberate 16 bar calibration from that default. CoffeeHat ignores exactly 16, starts at 12 and accepts other finite positive calibration values through 20 bar. Validate deliberate changes against a gauge. Closed-loop pressure commands are bounded by the selected scale and the pressure controller's 15 bar ceiling. The 12 mL/s flow ceiling is a commissioning limit. An absent ADC at startup leaves manual power available. A responsive ADC reporting a fault and an ADC task that stops executing have different consequences. A stalled task also trips supervision.
+
+## Bench acceptance before mains
+
+| Isolated test | What to record |
+| --- | --- |
+| Option bytes, reset and driver bias | Verify full option-byte readback and exactly one reload on a board requiring correction. Exercise the guard and failed readback with a test fixture. Scope PA15, PA1, PC13 and downstream driver outputs on cold/slow power-up, reset hold/release, brownout, watchdog/software reset, debugger attach, DFU entry/dwell/exit and separate display/controller power. Require de-energized dummy loads through every transition. |
+| Synthetic zero cross | Drive isolated PA0 at each supported cadence. Test absent input, startup, 0/1/50/99/100% duty, both halves of divided cycles, stop at each phase, ringing, early and missing edges, extra edges near cutoff and delayed/masked IRQ service. Scope PA0, PA1 and dummy-load conduction together. Verify the 5/6 ms cutoff continues with interrupts masked, skipped waves stay skipped, and gaps require requalification plus a new command. Measure actual zero-cross phase margin and delayed-service rejection. |
+| Dummy actuators and races | Verify valve polarity and de-energized position. Pause pump calculation, PID and autotune before commit, and relay handling between admission and commit. Issue zero, timeout, update-start and thermal shutdown in separate runs. Race a ping with shutdown, then resume old work both before and after fresh authorization. Require no stale rising edge, including the second half of a pair. Measure detection-to-off time. |
+| Sensor and button faults | Inspect I2C address, clock and config register write 01 C0 8B. Inject known isolated voltages within measured supply limits, check 166 counts near 0 bar and 1166 near 9 bar, and compare the full curve with a reference gauge. Inject short reads, NACK, stuck bus, feed loss and out-of-span voltage. Verify closed-loop cutoff, fresh-command recovery and manual operation. Inject thermocouple fault bits, stale acquisition and raw overtemperature during PID and tune. Check switch bounce, a single 100 ms excursion and each switch held through boot. |
+| Watchdog and USB | Suspend each supervised task separately, stall each boot phase including scale probe/tare, block the scheduler, force task creation failure and inject the five fault exceptions with dummy outputs active. Measure physical off and reset separately with debugger freeze disabled. Repeat without a host, with unread USB, DTR cycling, RX flood and log queue saturation. Check heater/pump deadlines and scale progress. Verify the independent thermostat, thermal fuse and driver isolation for the assembled machine. |
+
+## Hardware details awaiting verification
+
+These are the implementation's `UNVERIFIED` items.
+
+- PA15, PA1 and PC13 reset-time bias, downstream active sense and isolation on the assembled board.
+- Expected-OPTR receipt retention across option reload on the assembled board. Failure to verify keeps outputs inhibited.
+- Actual zero-cross phase, interrupt latency and TIM2 pulse width under load.
+- Worst-case task and boot deadlines and the board's IWDG LSI tolerance.
+- Installed pressure transducer transfer and operating voltage span.
+- Installed pump curve and commissioning flow ceiling.
+
+## Software verification
+
+PlatformIO builds used the project's selected frameworks and dependencies in an external workspace. Flash and static RAM below are PlatformIO's byte counts.
+
+| Environment | Result | Flash | Static RAM |
+| --- | --- | ---: | ---: |
+| controller-coffeehat | Passed | 139,781 | 32,785 |
+| controller | Passed | 735,313 | 61,812 |
+| display-sunton8048 | Passed | 3,961,449 | 95,396 |
+| display-sim-8048 | Passed | Host executable | 858,824 bytes data + BSS |
+| controller-coffeehat-dev | Passed | 164,581 | 36,569 |
+
+GNU size reports 3,514,416 bytes of text, 833,360 bytes of data and 25,464 bytes of BSS for the simulator. The Sunton link was repeated in its own build directory after PlatformIO removed a shared temporary build directory during a parallel run. The isolated build completed. The simulator linker emitted a GNU-stack warning for its embedded web assembly object.
+
+The service ELF was checked with the installed GNU Arm nm and objdump tools.
+
+- Exception vector entries 2 through 6 (NMI, HardFault, MemManage, BusFault and UsageFault) each contain Thumb address 0x08009ef9. Each wrapper symbol resolves to the common emergency entry at 0x08009ef8.
+- The first function called by setup is gm_outputs_off. The next is IWatchdog::begin after reading RCC reset flags. The option receipt is at 0x2000800c, outside cleared BSS and before the heap.
+- All 12 branch sites for millisecond delay target __wrap_delay. The core delay symbol is absent. The service image also has no SerialUSB symbol.
+- TIM2 and TIM5 interrupt vectors resolve to Default_Handler at 0x08013038. The timer-base loads in executable code are confined to CoffeeHatPsm::begin, edge, poll and coffee::gateOff. The ELF contains no Arduino HardwareTimer methods, HAL timer-start routines or banoz PSM symbols.
+
+Temporary host harnesses exercised the implementation against simulated registers, a clock and task primitives. All passed.
+
+- PSM qualification, timer rollover, both dividers, both widths, early ringing, non-extension, stop, missing and late edges, and rejection of an old generation across all four frequencies.
+- A paused maximum-duty computation resumed after zero and after fresh manual demand. Late PID, tune and valve commits were rejected at generation changes. Invalid pump and closed-loop commands were rejected while fresh manual power remained usable.
+- Scoped option programming, readback mismatch, OBL reset-loop prevention, missing receipt, and program/unlock failure.
+- All five individual task heartbeat gaps, unsigned tick rollover and a stalled boot phase.
+- Armed and running timer deletion, including self-delete, rearm, stop, callback completion and unknown handles.
+- Deferred mixed-type formatting with a transient source string and boot-held, bouncing and two-sample switch transitions.
+
+The remaining acceptance work is the isolated electrical and fault-injection bench sequence above. No firmware was uploaded and no on-board timings or output levels were measured.
+
+## Files changed
+
+Paths under `lib/GaggiMateController/src/peripherals/` are abbreviated below. This list describes the controller-fix edits on top of the existing port.
+
+| File | Purpose |
+| --- | --- |
+| platformio.ini | Select service/development logging, reserve timers, exclude PSM on STM32 and bind fault and task-creation symbols. |
+| src/controller/main.cpp | Sequence early-off, IWDG, options, supervisor and control tasks. |
+| lib/Stm32EspCompat/src/CoffeeHatPins.h | Define CoffeeHat actuator mappings and direct boiler-off. |
+| lib/Stm32EspCompat/src/CoffeeHatSafety.h | Declare the interrupt guard, fault mask, generations and supervision API. |
+| lib/Stm32EspCompat/src/CoffeeHatSafety.cpp | Implement register-level safe-off, option verification, exception reset and supervision. |
+| lib/Stm32EspCompat/src/CoffeeHatPsm.h | Define initialized PSM state and command interfaces. |
+| lib/Stm32EspCompat/src/CoffeeHatPsm.cpp | Qualify captured edges and produce hardware-bounded pump pulses. |
+| lib/Stm32EspCompat/src/CoffeeHatLog.h | Capture typed log arguments and transient strings for deferred formatting. |
+| lib/Stm32EspCompat/src/EspCompat.cpp | Implement lossy logging, safe restart/task failure, delay wrapping and timer lifetime checks. |
+| lib/Stm32EspCompat/src/gm_esp_compat.h | Route HAL failures and development log macros, remove the old PSM interrupt overload. |
+| lib/Stm32EspCompat/src/esp_timer.h | Document callback argument and handle lifetime. |
+| lib/Stm32EspCompat/src/freertos/FreeRTOS.h | Document the unreliable legacy delay-until return. |
+| lib/GaggiMateController/src/ControllerConfig.h | Use shared board constants for the actuators and zero-cross input. |
+| lib/GaggiMateController/src/GaggiMateController.h | Declare reason-aware CoffeeHat shutdown. |
+| lib/GaggiMateController/src/GaggiMateController.cpp | Guard command admission, fault recovery, boot progress and service-console access. |
+| ADSAdc.h | Select the chip type, volts per count and bus clock. |
+| ADSAdc.cpp | Configure fixed-channel continuous conversion and report reads, faults and ADC heartbeat. |
+| PressureSensor.h | Define the CoffeeHat scale and validity interface. |
+| PressureSensor.cpp | Implement calibrated counts, voltage limits and synchronized freshness/calibration changes. |
+| DimmedPump.h | Select the driver and declare pump demand and published telemetry. |
+| DimmedPump.cpp | Authorize pump modes, isolate controller calculations and guard final duty publication. |
+| Heater.h | Declare pending PID/tune configuration and generation state. |
+| Heater.cpp | Guard boiler output, run owner-task changes and supervise autotune waits. |
+| TemperatureSensor.h | Expose a raw safety-temperature read on STM32. |
+| Max31855Thermocouple.h | Store fresh raw and filtered temperature state. |
+| Max31855Thermocouple.cpp | Validate acquisition, invalidate heat commands and report thermal progress. |
+| SimpleRelay.cpp | Guard PC13 setup and writes. |
+| DigitalInput.h | Track whether a boot-held input has been released. |
+| DigitalInput.cpp | Confirm two samples and suppress a boot-held press. |
+| HardwareScale.cpp | Advance boot progress on completed warm-up and initial tare samples. |
+| docs/coffeehat-bring-up.md | Record implementation decisions, software verification and isolated bench acceptance. |

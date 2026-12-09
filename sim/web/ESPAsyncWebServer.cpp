@@ -301,6 +301,13 @@ void AsyncWebServer::begin() {
     if (_listenFd >= 0)
         return;
     uint16_t port = _port < 1024 ? 8080 : _port; // avoid needing root for :80
+    // GAGGIMATE_SIM_HTTP_PORT moves it when 8080 is taken (with WSL mirrored
+    // networking a Windows app on 8080 blocks it too).
+    if (const char *envPort = getenv("GAGGIMATE_SIM_HTTP_PORT")) {
+        const long p = strtol(envPort, nullptr, 10);
+        if (p > 0 && p < 65536)
+            port = static_cast<uint16_t>(p);
+    }
     _listenFd = socket(AF_INET, SOCK_STREAM, 0);
     int yes = 1;
     setsockopt(_listenFd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));

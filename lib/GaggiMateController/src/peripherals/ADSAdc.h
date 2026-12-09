@@ -10,9 +10,16 @@
 
 // Single-shot conversions at 860 SPS, serviced by a microsecond timer.
 // Rates are configured per channel; zero disables a channel.
+#ifdef ARDUINO_ARCH_STM32
+constexpr uint32_t ADC_I2C_CLOCK_HZ = 100000;
+constexpr float ADC_STEP = 0.003f;
+using ControllerAds = ADS1015;
+#else
+using ControllerAds = ADS1115;
 constexpr uint32_t ADC_I2C_CLOCK_HZ = 400000;
-constexpr uint32_t ADC_CONVERSION_WAIT_US = 1400;
 constexpr float ADC_STEP = 6.144f / 32767.0f;
+constexpr uint32_t ADC_CONVERSION_WAIT_US = 1400;
+#endif
 
 using ads_callback_t = std::function<void(uint8_t, int)>;
 using AdcRates = std::array<uint16_t, 4>;
@@ -37,7 +44,7 @@ class ADSAdc {
     AdcRates _rates;
     uint8_t _currentChannel = 0;
     int _value[4] = {0, 0, 0, 0};
-    ADS1115 *ads = nullptr;
+    ControllerAds *ads = nullptr;
     ads_callback_t _callback;
     xTaskHandle taskHandle;
     esp_timer_handle_t _timer = nullptr;
@@ -59,7 +66,7 @@ class ADSAdc {
     static void onTick(void *arg);
 
     const char *LOG_TAG = "ADSAdc";
-    static void loopTask(void *arg);
+    [[noreturn]] static void loopTask(void *arg);
 };
 
 #endif // ADS_ADC_H

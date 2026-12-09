@@ -1,6 +1,9 @@
 #include "Max31855Thermocouple.h"
 #include <Arduino.h>
 #include <SPI.h>
+#ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatSafety.h>
+#endif
 #include <freertos/FreeRTOS.h>
 
 Max31855Thermocouple::Max31855Thermocouple(const int csPin, const int misoPin, const int sckPin,
@@ -12,9 +15,21 @@ Max31855Thermocouple::Max31855Thermocouple(const int csPin, const int misoPin, c
     this->error_callback = error_callback;
 }
 
-float Max31855Thermocouple::read() { return isErrorState() ? 0.0f : temperature; }
+float Max31855Thermocouple::read() {
+#ifdef ARDUINO_ARCH_STM32
+    coffee::Guard lock;
+#endif
+    return isErrorState() ? 0.0f : temperature;
+}
 
-bool Max31855Thermocouple::isErrorState() { return temperature <= 0 || errorCount >= MAX31855_MAX_ERRORS; }
+bool Max31855Thermocouple::isErrorState() {
+#ifdef ARDUINO_ARCH_STM32
+    coffee::Guard lock;
+    if (!valid || millis() - lastValidMs > 750)
+        return true;
+#endif
+    return temperature <= 0 || errorCount >= MAX31855_MAX_ERRORS;
+}
 
 void Max31855Thermocouple::setup() {
     // Software SPI on our own pins; starting the hardware bus would claim GPIO11-13, which carry the display UART.
@@ -48,6 +63,21 @@ void Max31855Thermocouple::loop() {
         temp = max31855->getTemperature();
     }
 
+#ifdef ARDUINO_ARCH_STM32
+    if (!std::isfinite(temp) || temp <= 0 || temp > MAX_SAFE_TEMP) {
+        {
+            coffee::Guard lock;
+            if (valid) {
+                ++coffee::generation[coffee::Boiler];
+                coffee::boilerOff();
+            }
+            valid = false;
+        }
+        if (temp > MAX_SAFE_TEMP)
+            error_callback();
+        temp = 0.0f;
+    }
+#endif
     if (temp <= 0.0f) {
         ESP_LOGE(LOG_TAG, "Temperature reported below 0°C: %.2f\n", temp);
     }
@@ -58,7 +88,17 @@ void Max31855Thermocouple::loop() {
 
     if (temp <= 0.0f)
         return;
+#ifdef ARDUINO_ARCH_STM32
+    {
+        coffee::Guard lock;
+        rawTemperature = temp;
+        temperature = valid ? 0.2f * temp + 0.8f * temperature : temp;
+        valid = true;
+        lastValidMs = millis();
+    }
+#else
     temperature = 0.2f * temp + 0.8f * temperature;
+#endif
     ESP_LOGV(LOG_TAG, "Updated temperature: %2f\n", temperature);
     callback(temperature);
 }
@@ -68,6 +108,9 @@ void Max31855Thermocouple::loop() {
     auto *thermocouple = static_cast<Max31855Thermocouple *>(arg);
     while (true) {
         thermocouple->loop();
+#ifdef ARDUINO_ARCH_STM32
+        coffee::heartbeat(coffee::ThermalTask);
+#endif
         xTaskDelayUntil(&lastWake, pdMS_TO_TICKS(MAX31855_UPDATE_INTERVAL));
     }
 }

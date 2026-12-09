@@ -1,3 +1,6 @@
+#include "../CommConfig.h"
+#if GM_HAS_BLE // whole file: NimBLE only
+
 /* Copyright 2022 Vincent Stragier */
 #include "BleOtaReceiver.h"
 #include <cstring>
@@ -208,3 +211,5 @@ void BleOtaReceiver::onWrite(NimBLECharacteristic *characteristic) {
         break;
     }
 }
+
+#endif // GM_HAS_BLE

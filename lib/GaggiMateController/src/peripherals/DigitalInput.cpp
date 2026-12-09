@@ -18,10 +18,21 @@ void DigitalInput::loop() {
     } else {
         _stable_counter++;
     }
+#ifdef ARDUINO_ARCH_STM32
+    constexpr uint8_t threshold = 2;
+#else
     const auto threshold = _last_state == LOW ? _debounce_count : _release_debounce_count;
+#endif
     if (_stable_counter >= threshold && _current_state != _last_state) {
         _current_state = _last_state;
+#ifdef ARDUINO_ARCH_STM32
+        if (_current_state == HIGH)
+            _releasedSinceBoot = true;
+        if (_releasedSinceBoot)
+            _callback(!_current_state);
+#else
         _callback(!_current_state);
+#endif
         ESP_LOGI("DigitalInput", "Stable State changed: %d, counter: %d", !_current_state, _stable_counter);
     }
     _stable_counter = min(_stable_counter, threshold);

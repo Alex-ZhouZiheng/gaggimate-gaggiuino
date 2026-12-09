@@ -1,3 +1,6 @@
+#include "../CommConfig.h"
+#if GM_HAS_BLE // whole file: NimBLE only
+
 #include "BleClientTransport.h"
 #include <Preferences.h>
 
@@ -360,3 +363,5 @@ void BleClientTransport::notifyCallback(NimBLERemoteCharacteristic *characterist
     (void)characteristic;
     emitData(data, length);
 }
+
+#endif // GM_HAS_BLE

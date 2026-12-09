@@ -1,0 +1,9 @@
+{
+  "name": "Stm32EspCompat",
+  "version": "0.1.0",
+  "description": "Maps the ESP32 Arduino/IDF APIs the GaggiMate controller uses (FreeRTOS include paths, esp_log, esp_timer, Preferences, Update, ESP, Wire1) onto STM32duino + STM32FreeRTOS. Needs stm32duino/STM32duino FreeRTOS in the env's lib_deps (not declared here, so ESP32 envs never fetch it).",
+  "frameworks": "arduino",
+  "platforms": [
+    "ststm32"
+  ]
+}

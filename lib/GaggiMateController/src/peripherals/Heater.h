@@ -30,7 +30,11 @@ class Heater {
 
     void setSetpoint(float setpoint);
     float getSetpoint() { return setpoint; };
+#ifdef ARDUINO_ARCH_STM32
+    float getDutyCycle() const;
+#else
     float getDutyCycle() const { return output / TUNER_OUTPUT_SPAN * 100.0f; }
+#endif
     void setTunings(float Kp, float Ki, float Kd);
     void autotune(int testTimeSec, int windowSize, int heaterWattage);
     bool isAutotuning() const { return autotuning; }
@@ -52,7 +56,11 @@ class Heater {
     void requestOutput(bool on);
     void writeOutput(bool on);
     void plot(float optimumOutput, float outputScale, uint8_t everyNth);
+#ifdef ARDUINO_ARCH_STM32
+    float calculateDisturbanceFeedforwardGain(float flow, float gain);
+#else
     float calculateDisturbanceFeedforwardGain();
+#endif
     float calculateSafetyScaling(float tempError);
     TemperatureSensor *sensor;
     uint8_t heaterPin;
@@ -65,6 +73,12 @@ class Heater {
     heater_autotune_fail_callback_t autotune_fail_callback;
     HeaterCoordinator *coordinator = nullptr;
 
+#ifdef ARDUINO_ARCH_STM32
+    uint32_t commandGeneration = 0, iterationGeneration = 0;
+    float requestedSetpoint = 0, requestedGains[3]{};
+    bool gainsPending = false, tunePending = false;
+    int tuneSeconds = 0, tuneWindow = 0, tuneWatts = 0;
+#endif
     float temperature = 0.0f;
     float output = 0.0f;
     float setpoint = 0.0f;

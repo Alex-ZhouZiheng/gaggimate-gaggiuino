@@ -7,6 +7,9 @@ class TemperatureSensor {
   public:
     virtual ~TemperatureSensor() = default;
     virtual float read();
+#ifdef ARDUINO_ARCH_STM32
+    virtual float safetyTemperature() { return read(); }
+#endif
     virtual bool isErrorState();
     virtual void setup();
 };

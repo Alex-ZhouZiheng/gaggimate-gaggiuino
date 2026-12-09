@@ -19,6 +19,9 @@ class DigitalInput {
     uint8_t _debounce_count;
     uint8_t _release_debounce_count;
     uint8_t _stable_counter = 0;
+#ifdef ARDUINO_ARCH_STM32
+    bool _releasedSinceBoot = false;
+#endif
     int _current_state = 2;
     int _last_state = 2;
     xTaskHandle taskHandle;

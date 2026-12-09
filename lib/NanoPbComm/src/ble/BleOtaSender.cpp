@@ -1,3 +1,6 @@
+#include "../CommConfig.h"
+#if GM_HAS_BLE // whole file: NimBLE only
+
 #include "BleOtaSender.h"
 #include <esp_log.h>
 
@@ -230,3 +233,5 @@ void BleOtaSender::onReceive(NimBLERemoteCharacteristic *characteristic, uint8_t
         break;
     }
 }
+
+#endif // GM_HAS_BLE

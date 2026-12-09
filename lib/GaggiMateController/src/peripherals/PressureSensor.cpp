@@ -6,7 +6,11 @@ PressureSensor::PressureSensor(ADSAdc *adc, PressureControlRate controlRate, flo
     : _sampleTime(pressureControlPeriodS(controlRate)), _pressure_scale(pressure_scale), _adc(adc), _channel(channel),
       _filter(_sampleTime, PRESSURE_KF_MEASUREMENT_NOISE, PRESSURE_KF_ACCEL_NOISE, PRESSURE_KF_RATE_LEAK) {
     _adc_floor = static_cast<int16_t>(voltage_floor / ADC_STEP);
+#ifdef ARDUINO_ARCH_STM32
+    _pressure_adc_range = DEFAULT_SENSOR_BAR * 111.11f;
+#else
     _pressure_adc_range = (voltage_ceil - voltage_floor) / ADC_STEP;
+#endif
     _pressure_step = pressure_scale / _pressure_adc_range;
 }
 
@@ -19,9 +23,28 @@ void PressureSensor::setup() {
 }
 
 void PressureSensor::onReading(int reading) {
+#ifdef ARDUINO_ARCH_STM32
+    portENTER_CRITICAL(&_mux);
+    // A healthy 0.5..4.5 V transducer reads a little below 0.5 V at 0 bar, so readings between the fault limits
+    // and the span ends are clamped to 0 bar / full scale. Only readings far outside the span (open or shorted
+    // sensor) are faults.
+    // UNVERIFIED: measure the installed transducer's 0 bar voltage and span; adjust the fault limits if needed.
+    constexpr int faultBelow = static_cast<int>(0.25f / ADC_STEP); // 83 counts
+    constexpr int faultAbove = static_cast<int>(4.75f / ADC_STEP); // 1583 counts
+    if (reading < faultBelow || reading > faultAbove) {
+        coffee::pressureSample(false);
+        _sum = 0;
+        _count = 0;
+        portEXIT_CRITICAL(&_mux);
+        return;
+    }
+    coffee::pressureSample(true);
+#endif
     reading = reading - _adc_floor;
     const float pressure = static_cast<float>(reading) * _pressure_step;
+#ifndef ARDUINO_ARCH_STM32
     portENTER_CRITICAL(&_mux);
+#endif
     _raw_pressure = std::clamp(pressure, 0.0f, _pressure_scale);
     _sum += _raw_pressure;
     ++_count;
@@ -51,6 +74,20 @@ bool PressureSensor::consumeAverage() {
 }
 
 void PressureSensor::setScale(float pressure_scale) {
+#ifdef ARDUINO_ARCH_STM32
+    // Existing displays send 16 on connection, including when the user has never calibrated.
+    if (!std::isfinite(pressure_scale) || pressure_scale <= 0 || pressure_scale > 20 || pressure_scale == 16)
+        return;
+    portENTER_CRITICAL(&_mux);
+    if (_pressure_scale != pressure_scale) {
+        coffee::pressureSample(false);
+        _sum = 0;
+        _count = 0;
+    }
+#endif
     _pressure_scale = pressure_scale;
     _pressure_step = pressure_scale / _pressure_adc_range;
+#ifdef ARDUINO_ARCH_STM32
+    portEXIT_CRITICAL(&_mux);
+#endif
 }

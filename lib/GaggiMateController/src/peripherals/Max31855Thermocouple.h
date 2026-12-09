@@ -19,6 +19,9 @@ class Max31855Thermocouple : public TemperatureSensor {
     Max31855Thermocouple(int csPin, int misoPin, int sckPin, const temperature_callback_t &callback,
                          const temperature_error_callback_t &error_callback);
     float read() override;
+#ifdef ARDUINO_ARCH_STM32
+    float safetyTemperature() override { return rawTemperature; }
+#endif
     bool isErrorState() override;
 
     void setup() override;
@@ -33,6 +36,11 @@ class Max31855Thermocouple : public TemperatureSensor {
     size_t resultCount = 0;
     size_t bufferIndex = 0;
 
+#ifdef ARDUINO_ARCH_STM32
+    uint32_t lastValidMs = 0;
+    bool valid = false;
+    float rawTemperature = 0;
+#endif
     float temperature = .0f;
 
     int csPin = 0;
@@ -43,7 +51,7 @@ class Max31855Thermocouple : public TemperatureSensor {
     temperature_error_callback_t error_callback;
 
     const char *LOG_TAG = "Max31855Thermocouple";
-    static void monitorTask(void *arg);
+    [[noreturn]] static void monitorTask(void *arg);
 };
 
 #endif // MAX31855THERMOCOUPLE_H

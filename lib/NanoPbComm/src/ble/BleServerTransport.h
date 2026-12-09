@@ -1,6 +1,9 @@
 #ifndef NANOPBCOMM_BLE_SERVER_TRANSPORT_H
 #define NANOPBCOMM_BLE_SERVER_TRANSPORT_H
 
+#include "../CommConfig.h"
+#if GM_HAS_BLE
+
 #include "../Protocol.h"
 #include "../Transport.h"
 #include "BleConstants.h"
@@ -70,5 +73,27 @@ class BleServerTransport : public Transport, public NimBLEServerCallbacks, publi
 
     static constexpr const char *LOG_TAG = "BleServerTransport";
 };
+
+#else // !GM_HAS_BLE
+
+#include "../Transport.h"
+
+// No radio on this controller: an inert link that never connects, so LinkSelector only ever picks UART.
+class BleServerTransport : public Transport {
+  public:
+    void init(const String &, bool = false) {}
+    void startAdvertising() {}
+    void setAdvertisingEnabled(bool) {}
+    void setInfo(const String &) {}
+    bool send(const uint8_t *, size_t) override { return false; }
+    bool isConnected() const override { return false; }
+    // Never the limiting link: LinkSelector takes the minimum over all links while none is active.
+    size_t maxDatagram() const override { return static_cast<size_t>(-1); }
+    bool isUpdating() const { return false; }
+    void disconnect() {}
+    void clearBonds() {}
+};
+
+#endif // GM_HAS_BLE
 
 #endif // NANOPBCOMM_BLE_SERVER_TRANSPORT_H

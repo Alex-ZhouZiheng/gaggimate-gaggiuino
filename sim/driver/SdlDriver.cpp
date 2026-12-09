@@ -12,9 +12,20 @@ float g_simScaleTarget = -1.0f;
 float g_simScaleOffset = 0.0f;
 static constexpr float SIM_CUP_WEIGHT = 62.4f; // g, empty dosing cup
 
-// The LilyGo T-RGB panel the default UI targets is 480x480.
-static constexpr int DISP_W = 480;
-static constexpr int DISP_H = 480;
+// The LilyGo T-RGB panel the default UI targets is 480x480 and round.
+// SIM_PANEL_W/H/ROUND emulate other panels, e.g. the 800x480 rectangular
+// Sunton 8048S043C (env:display-sim-8048).
+#ifndef SIM_PANEL_W
+#define SIM_PANEL_W 480
+#endif
+#ifndef SIM_PANEL_H
+#define SIM_PANEL_H 480
+#endif
+#ifndef SIM_PANEL_ROUND
+#define SIM_PANEL_ROUND 1
+#endif
+static constexpr int DISP_W = SIM_PANEL_W;
+static constexpr int DISP_H = SIM_PANEL_H;
 
 static SDL_Window *s_window = nullptr;
 static SDL_Renderer *s_renderer = nullptr;
@@ -55,6 +66,7 @@ void SdlDriver::init() {
     s_renderer = SDL_CreateRenderer(s_window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     s_texture = SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, DISP_W, DISP_H);
 
+#if SIM_PANEL_ROUND
     // Build the round-display mask: the device panel is a 480px circle, so paint
     // everything outside that circle with the bezel colour and leave the inside
     // transparent. Overlaid on every frame so the square framebuffer reads as round.
@@ -72,6 +84,7 @@ void SdlDriver::init() {
         }
         SDL_UpdateTexture(s_mask, nullptr, px.data(), DISP_W * (int)sizeof(uint32_t));
     }
+#endif
 
     lv_init();
     s_buf = (lv_color_t *)malloc(DISP_W * DISP_H * sizeof(lv_color_t));
@@ -151,7 +164,8 @@ void SdlDriver::pumpAndRender() {
     SDL_SetRenderDrawColor(s_renderer, BEZEL_R, BEZEL_G, BEZEL_B, 0xFF);
     SDL_RenderClear(s_renderer);
     SDL_RenderCopy(s_renderer, s_texture, nullptr, nullptr);
-    SDL_RenderCopy(s_renderer, s_mask, nullptr, nullptr); // round off the corners
+    if (s_mask)
+        SDL_RenderCopy(s_renderer, s_mask, nullptr, nullptr); // round off the corners
     SDL_RenderPresent(s_renderer);
 }
 
@@ -163,7 +177,8 @@ void SdlDriver::screenshot(const char *path) {
     SDL_SetRenderDrawColor(s_renderer, BEZEL_R, BEZEL_G, BEZEL_B, 0xFF);
     SDL_RenderClear(s_renderer);
     SDL_RenderCopy(s_renderer, s_texture, nullptr, nullptr);
-    SDL_RenderCopy(s_renderer, s_mask, nullptr, nullptr); // round off the corners
+    if (s_mask)
+        SDL_RenderCopy(s_renderer, s_mask, nullptr, nullptr); // round off the corners
     SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, DISP_W, DISP_H, 16, SDL_PIXELFORMAT_RGB565);
     if (surface) {
         SDL_RenderReadPixels(s_renderer, nullptr, SDL_PIXELFORMAT_RGB565, surface->pixels, surface->pitch);

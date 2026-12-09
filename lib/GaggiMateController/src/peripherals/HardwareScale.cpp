@@ -1,6 +1,9 @@
 // filepath: /Users/eric/Developer/gaggimate/lib/GaggiMateController/src/peripherals/HardwareScale.cpp
 
 #include "HardwareScale.h"
+#ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatSafety.h>
+#endif
 #include <Arduino.h>
 #include <algorithm>
 #include <cmath>
@@ -87,6 +90,9 @@ void HardwareScale::setup() {
             is_initialized = false;
             return;
         }
+#ifdef ARDUINO_ARCH_STM32
+        coffee::bootProgress();
+#endif
         const RawReading raw = readRaw();
         // A real HX711 drives DOUT high after the 25th clock; floating pins of an absent one stay low (GM-249).
         if (digitalRead(_data_pin1) == HIGH && (isSingleCell() || digitalRead(_data_pin2) == HIGH)) {
@@ -546,6 +552,9 @@ bool HardwareScale::tareInternal(bool allowUnstableFallback) {
                 break;
             }
             attemptSamples[i] = readRaw();
+#ifdef ARDUINO_ARCH_STM32
+            if (allowUnstableFallback) coffee::bootProgress();
+#endif
         }
         if (!complete) {
             ESP_LOGW(LOG_TAG, "Tare attempt %u timed out waiting for HX711 data", attempt + 1);
