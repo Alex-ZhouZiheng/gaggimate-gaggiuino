@@ -46,10 +46,11 @@ constexpr int PIN_TOUCH_SCL = 20;
 constexpr int PIN_TOUCH_RST = 38;
 constexpr int PIN_TOUCH_INT = -1; // not routed on this board; touch is polled
 
-// Wired controller link (CoffeeHat J1). These are UART0's default pads,
-// shared with the on-board CH340C.
-constexpr uint8_t PIN_UART_TX = 43;
-constexpr uint8_t PIN_UART_RX = 44;
+// Wired controller link (CoffeeHat J1) on the board's "UART1" 4-pin connector (IO17 IO18 IO19 IO20), per the
+// official Gaggiuino PCB v3 wiring diagram: J1 RX <- IO17, J1 TX -> IO18. The 1.25 mm UART0 connector carries
+// only 5 V and GND to the controller, so UART0 and the CH340C stay free for the serial log.
+constexpr uint8_t PIN_UART_TX = 17;
+constexpr uint8_t PIN_UART_RX = 18;
 } // namespace sunton8048
 
 class Sunton8048Panel : public Display {

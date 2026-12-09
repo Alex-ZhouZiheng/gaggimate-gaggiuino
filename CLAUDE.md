@@ -27,7 +27,7 @@ pio run -e <env>
 | `controller-coffeehat` | U585 service build: no USB, logging off |
 | `controller-coffeehat-dev` | U585 with USB-CDC log, including once-a-second zero-cross/gate diagnostics |
 | `display-sunton8048` | Sunton screen, UART0 log through the CH340C, controller link off |
-| `display-sunton8048-coffeehat` | Sunton screen with the J1 link on GPIO43/44 and every UART0 output silenced |
+| `display-sunton8048-coffeehat` | Sunton screen with the J1 link on GPIO17/18 (the board's "UART1" connector); UART0 log through the CH340C stays on |
 | `controller`, `display-sim-8048` | Upstream ESP32 controller and the SDL simulator. Both must keep building, and ESP32 behaviour must not change |
 
 After any shared-code change, build all of these. Upload the U585 over USB DFU with STM32CubeProgrammer, address 0x08000000. The dev build is for bench work only.

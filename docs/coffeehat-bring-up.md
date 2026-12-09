@@ -91,6 +91,7 @@ These results come from the bare controller board on USB power only: mains disco
 | Zero cross | With no mains, `edges=0` and the gate stays unqualified and unauthorized. One press of the Black Pill KEY produced one captured edge with 1 µs ISR latency and no gate activity, so KEY is wired to PA0 and must never be pressed with mains connected. |
 | Outputs before firmware | With NRST held, PA15 read 0.4 mV and PA1 9.7 mV. In DFU, PA15 read about 0 and PA1 0–25 mV (floating). Boiler and pump therefore stay off in reset and DFU. With NRST held, PC13 sits at about 0.5 V and the Black Pill C13 LED (between 3V3 and PC13) is lit, so the carrier sinks that current; whether the valve SSR gets drive is still open. |
 | Pressure, no sensor | The reading was about 0.61 V and counted as valid; see the pressure item under Hardware details awaiting verification. |
+| Screen link | The link uses `display-sunton8048-coffeehat` on GPIO17 (TX) / GPIO18 (RX), on the screen's "UART1" connector, as the official wiring diagram shows (J1 RX ← IO17, J1 TX → IO18). The 1.25 mm UART0 connector supplies only 5 V and GND, and the screen was powered from J1 off the controller's USB. The link came up: Timeout never set, display settings reached the heater, and the screen showed the latched temperature error. |
 
 Switch mapping, the 5 V rail and the sensor's 0 bar voltage are left for on-machine debugging, because errors there are not severe. No timings were measured under load.
 
