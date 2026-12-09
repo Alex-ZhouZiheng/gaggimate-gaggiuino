@@ -513,6 +513,9 @@ void GaggiMateController::loop() {
     if (errorState != ERROR_CODE_NONE && errorState != ERROR_CODE_TIMEOUT) {
         ESP_LOGW("GaggiMateController", "Error state: %d", errorState);
     }
+#if defined(ARDUINO_ARCH_STM32) && GM_LOG_LEVEL >= 3
+    logBenchDiagnostics(now);
+#endif
     delay(_config.capabilites.dualBoiler ? 50 : 250);
 #ifndef ARDUINO_ARCH_STM32
     if (Serial.available()) {
@@ -523,6 +526,30 @@ void GaggiMateController::loop() {
     }
 #endif
 }
+
+#ifdef ARDUINO_ARCH_STM32
+// Development build only (controller-coffeehat-dev): lets the board be commissioned from the USB log without a
+// display. Switch changes are logged as they are seen (the loop runs every 250 ms, so hold a switch for a second);
+// sensor readings once a second. Reads cached values only.
+void GaggiMateController::logBenchDiagnostics(unsigned long now) {
+    const bool brew = brewBtn != nullptr && brewBtn->getState();
+    const bool steam = steamBtn != nullptr && steamBtn->getState();
+    const bool water = waterBtn != nullptr && waterBtn->getState();
+    const uint8_t switches = brew | steam << 1 | water << 2;
+    if (switches != lastBenchSwitches) {
+        lastBenchSwitches = switches;
+        ESP_LOGI("Bench", "switches brew=%d steam=%d water=%d", brew, steam, water);
+    }
+    if (static_cast<uint32_t>(now - lastBenchLog) < 1000u)
+        return;
+    lastBenchLog = now;
+    const int counts = pressureSensor != nullptr ? pressureSensor->lastCounts() : 0;
+    ESP_LOGI("Bench", "up=%lus temp=%.2f C tc-error=%d | pressure=%.2f bar counts=%d (%.3f V) valid=%d | error=%u",
+             now / 1000, brewTemperature->read(), brewTemperature->isErrorState(),
+             pressureSensor != nullptr ? pressureSensor->getPressure() : 0.0f, counts, counts * ADC_STEP,
+             pressureSensor != nullptr && pressureSensor->valid(), static_cast<unsigned>(errorState));
+}
+#endif
 
 // Reed switch closed (state true) means water present, so report a full-tank distance.
 void GaggiMateController::sendTankLevel() {

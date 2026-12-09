@@ -111,6 +111,11 @@ class GaggiMateController {
     unsigned long lastLedHealthCheck = 0;
     unsigned long lastTankLevelSend = 0;
     size_t errorState = ERROR_CODE_NONE;
+#ifdef ARDUINO_ARCH_STM32
+    void logBenchDiagnostics(unsigned long now);
+    unsigned long lastBenchLog = 0;
+    uint8_t lastBenchSwitches = 0xff;
+#endif
 
     const char *LOG_TAG = "GaggiMateController";
 };

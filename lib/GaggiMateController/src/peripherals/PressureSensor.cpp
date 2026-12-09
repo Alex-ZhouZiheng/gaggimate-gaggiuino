@@ -25,6 +25,7 @@ void PressureSensor::setup() {
 void PressureSensor::onReading(int reading) {
 #ifdef ARDUINO_ARCH_STM32
     portENTER_CRITICAL(&_mux);
+    _lastCounts = reading;
     // A healthy 0.5..4.5 V transducer reads a little below 0.5 V at 0 bar, so readings between the fault limits
     // and the span ends are clamped to 0 bar / full scale. Only readings far outside the span (open or shorted
     // sensor) are faults.

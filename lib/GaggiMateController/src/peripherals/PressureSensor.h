@@ -35,6 +35,8 @@ class PressureSensor {
 #ifdef ARDUINO_ARCH_STM32
     float scale() const { return _pressure_scale; }
     bool valid() const { return coffee::pressureFresh(); }
+    // Last native ADC count, for the development build's bench log (ADC_STEP volts per count).
+    int lastCounts() const { return _lastCounts; }
 #endif
     void setScale(float pressure_scale);
 
@@ -54,6 +56,9 @@ class PressureSensor {
     ADSAdc *_adc = nullptr;
     uint8_t _channel;
     TwoStateKalmanFilter _filter;
+#ifdef ARDUINO_ARCH_STM32
+    volatile int _lastCounts = 0;
+#endif
 };
 
 #endif // PRESSURESENSOR_H

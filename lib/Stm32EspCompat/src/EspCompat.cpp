@@ -9,7 +9,12 @@
 #include <malloc.h>
 #include <new>
 #if GM_LOG_LEVEL > 0
+#include "CoffeeHatBenchDiag.h"
+#include "usbd_cdc.h"
 #include "usbd_cdc_if.h"
+#include <cstring>
+extern "C" USBD_HandleTypeDef hUSBD_Device_CDC;
+extern "C" __IO bool dtrState;
 #endif
 #include <stdio.h>
 
@@ -92,15 +97,20 @@ void drain(void *) {
     coffee::log::Record record;
     for (;;) {
         if (xQueueReceive(logs, &record, portMAX_DELAY) == pdTRUE) {
+            volatile auto &diag = coffee::bench::diag();
+            ++diag.dequeued;
             char line[160];
             int prefix = snprintf(line, sizeof(line), "%c (%lu) %s: ", record.level, record.time, record.tag);
             if (prefix < 0 || size_t(prefix) >= sizeof(line)-1) continue;
             record.render(line+prefix, sizeof(line)-prefix, record);
             size_t len = strlen(line);
+            std::memcpy(const_cast<char *>(diag.lastLine), line, len + 1);
             // The USB IRQ can reset the queue and free class data on disconnect.
             // Make a single bounded enqueue while it cannot invalidate either.
             coffee::Guard lock;
-            if (CDC_connected()) {
+            if (!CDC_connected())
+                ++diag.notConnected;
+            else {
                 // Whole lines only: a line that does not fit is dropped, never cut. At most sizeof(line) bytes
                 // are copied here, so the time with interrupts masked stays bounded.
                 size_t room = CDC_TransmitQueue_WriteSize(&TransmitQueue);
@@ -118,8 +128,10 @@ void drain(void *) {
                         }
                     }
                     CDC_continue_transmit();
+                    ++diag.sent;
                 } else {
                     ++droppedLogs;
+                    ++diag.noRoom;
                 }
             }
         }
@@ -131,6 +143,13 @@ void drain(void *) {
 
 void coffee::startLogging() {
 #if GM_LOG_LEVEL > 0
+    volatile auto &diag = coffee::bench::diag();
+    if (diag.magic != coffee::bench::Magic) {
+        std::memset(const_cast<coffee::bench::Diag *>(&diag), 0, sizeof(coffee::bench::Diag));
+        diag.magic = coffee::bench::Magic;
+    }
+    ++diag.boots;
+    diag.produced = diag.enqueueFailed = diag.dequeued = diag.notConnected = diag.noRoom = diag.sent = 0;
     logs = xQueueCreate(8, sizeof(coffee::log::Record));
     if (!logs)
         gm_fatal_reset();
@@ -142,10 +161,20 @@ void coffee::startLogging() {
 bool coffee::log::available() { return !__get_IPSR() && !__get_PRIMASK() && logs && schedulerRunning(); }
 void coffee::log::enqueue(Record &record) {
     record.time = millis();
+    ++coffee::bench::diag().produced;
     if (xQueueSend(logs, &record, 0) != pdTRUE) {
         coffee::Guard lock;
         ++droppedLogs;
+        ++coffee::bench::diag().enqueueFailed;
     }
+}
+void coffee::log::snapshotUsb() {
+    volatile auto &diag = coffee::bench::diag();
+    diag.devState = hUSBD_Device_CDC.dev_state;
+    diag.dtr = dtrState;
+    auto *cdc = static_cast<USBD_CDC_HandleTypeDef *>(hUSBD_Device_CDC.pClassData);
+    diag.txState = cdc != nullptr ? cdc->TxState : 0xFFFFFFFFu;
+    diag.connected = CDC_connected();
 }
 #endif
 // All in-tree log producers are C++. C diagnostics can still enqueue their literal formats.

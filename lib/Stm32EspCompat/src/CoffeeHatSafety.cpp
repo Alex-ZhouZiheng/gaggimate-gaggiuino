@@ -1,5 +1,9 @@
 #include "CoffeeHatSafety.h"
 #include <IWatchdog.h>
+#if GM_LOG_LEVEL > 0
+#include "CoffeeHatBenchDiag.h"
+#include "CoffeeHatLog.h"
+#endif
 
 namespace coffee {
 volatile unsigned faults = Boot;
@@ -134,6 +138,16 @@ void supervise(void *) {
                 clear(Boot);
                 started = true;
             }
+#if GM_LOG_LEVEL > 0
+            volatile auto &diag = bench::diag();
+            diag.tick = now;
+            diag.seen = seen;
+            diag.bootFinished = bootFinished | (started << 1) | (healthy << 2);
+            diag.faults = faults;
+            for (unsigned i = 0; i < 5; ++i)
+                diag.beat[i] = beat[i];
+            log::snapshotUsb();
+#endif
         }
         if (!healthy) {
             inhibit(Stalled);

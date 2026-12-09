@@ -39,6 +39,7 @@ struct Record {
 };
 bool available();
 void enqueue(Record &record);
+void snapshotUsb(); // development build: copy USB CDC state into coffee::bench::diag()
 
 template <class... T, size_t... I> void render(char *buffer, size_t size, const Record &record, std::index_sequence<I...>) {
     std::snprintf(buffer, size, record.format, record.args[I].template get<T>()...);

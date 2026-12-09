@@ -15,7 +15,7 @@ The target is the STM32U585CI CoffeeHat. Keep the mains supply disconnected thro
 | 1, 2, 8 | Setup masks interrupts, enables the GPIO clocks, preloads PA15, PA1 and PC13 low and sets push-pull outputs before starting the nominal 2 s IWDG. The IWDG start is wrapped in PWR clock enable and backup-domain access (DBP), closed again afterwards: on the U5, LSION sits in RCC->BDCR, which ignores writes while DBP is 0, and the generic U585 variant's SystemClock_Config never sets DBP. Without this, `IWatchdog.begin()` spins forever waiting for the LSI. The watchdog is not yet running at that point, so the board hangs silently, outputs off and USB still enumerated, because the core starts USB before `setup()`. Fatal paths reclaim PA1 from alternate-function output, stop TIM2, issue a barrier and reset. The five fault vectors use an emergency stack. Task creation, scheduler return, allocation, stack-overflow, RTOS assert, HAL error and software restart reach safe-off. |
 | 3, 4 | PA0 falling edges qualify 50/60/100/120 edges/s over 12 consistent intervals within 5%. An initial one-second sleeping measurement never fires. PA0 AF2 TIM5_CH1 timestamps edges in hardware while EXTI0 services them at priority 4. Overcapture or service later than 250 µs revokes the command. Early glitches leave the reference intact. The driver enforces both 6 ms and 0.7 of the qualified period, loses qualification after gaps and requires a fresh command. PA1 AF1 TIM2_CH2 uses a 1 MHz counter, PWM2, CCR2=1 and one-pulse mode. An active pulse cannot be restarted by the ISR. The four CPS bands through 55, 80, 110 and above 110 select divider/width of 1/6000, 1/5000, 2/6000 and 2/5000 µs. A divided pair shares its modulation decision. |
 | 5 | PRIMASK protects command admission, final generation checks and pin writes. Boot, timeout, thermal, option, update and stalled-task inhibits compose. Timeout recovery clears the timeout bit only. Explicit stops invalidate old work. The pump and heater tasks own the control calculations and apply pending settings. Invalid demands cannot energize the outputs. The wire protocol keeps its existing ping and command semantics. |
-| 6 | The service target uses GM_LOG_LEVEL=0. The optional controller-coffeehat-dev target enables USB CDC. Producers copy bounded records into an eight-entry queue with zero wait. Only the priority-0 drain formats the records and submits whole lines to the USB queue, at most one per 10 ms; a line that does not fit is dropped and counted, never cut. Once a second the pump task logs zero-cross and gate counters (see the implementation report). USB command polling is disabled. |
+| 6 | The service target uses GM_LOG_LEVEL=0. The optional controller-coffeehat-dev target enables USB CDC. Producers copy bounded records into an eight-entry queue with zero wait. Only the priority-0 drain formats the records and submits whole lines to the USB queue, at most one per 10 ms; a line that does not fit is dropped and counted, never cut. Once a second the pump task logs zero-cross and gate counters (see the implementation report). For commissioning without a display, the controller logs a `Bench:` line once a second: temperature and thermocouple error, pressure with its raw ADC count and volts, and the error code. It logs every switch change as it happens, and every 10 s the reset flags of the current boot and the option bytes. The log task also keeps a RAM snapshot at 0x200BF000 (`CoffeeHatBenchDiag.h`): boot count, task heartbeats, log-pipeline counters, USB CDC state and the last formatted line. After BOOT0 + NRST it can be read with `STM32_Programmer_CLI -c port=usb1 -u 0x200BF000 0x200 diag.bin` even when USB logging shows nothing; the ROM DFU bootloader refuses SRAM reads below 0x20008000. None of this is in the service build. USB command polling is disabled. |
 | 7 | Only the priority-4 supervisor reloads IWDG during operation. Every 25 ms it checks completed-task heartbeats. Initial limits are 100 ms for heater and pump, 750 ms for controller and thermocouple, and 350 ms for the ADC task when configured. Boot progress advances at bounded phases and completed scale samples, with a 1600 ms deadline. Startup inhibit stays set until initialized tasks have reported. A missing or failed thermocouple is not a stall: the thermocouple task reports it through the thermal shutdown path (display error), and the heater refuses stale data. A stale required task forces physical off before reload stops. |
 | 9, 10 | The timer dispatcher marks a callback running under its mutex and clears that state after return. Armed or running deletion returns INVALID_STATE. Unknown and null handles return INVALID_ARG. The legacy delay-until shim retains its scheduling behavior and callers ignore the approximate return value. |
 | 11 | I2C1 PB7/PB6 runs at 100 kHz. The ADS1015 at 0x48 continuously converts AIN0 at gain 0, rate code 4, comparator disabled. Polling is 250 Hz, conversion units are 0.003 V per signed native count and the nominal curve is (counts − 166)/111.11 bar. Readings below 0.25 V or above 4.75 V (open or shorted sensor), bus errors and a 100 ms data deadline invalidate pressure; 0.25–0.5 V reads as 0 bar and 4.5–4.75 V as full scale. Losing a valid pressure sample stream stops the current pump command once. A fresh manual-power command remains available, while pressure and flow require a fresh valid stream. Raw thermocouple overtemperature is checked before filtering. A failed temperature sample invalidates the heat command. |
@@ -39,11 +39,11 @@ The display sends its saved pressure scale on connection, including the generic 
 
 These are the implementation's `UNVERIFIED` items.
 
-- PA15, PA1 and PC13 reset-time bias, downstream active sense and isolation on the assembled board.
+- PC13 (valve) in reset/DFU, the cold power-up and brown-out transient (needs a scope), and downstream active sense and isolation on the assembled board. PA15 and PA1 were measured off in reset and DFU (see Bench results).
 - Expected-OPTR receipt retention across option reload on the assembled board. Failure to verify keeps outputs inhibited.
 - Actual zero-cross phase, interrupt latency and TIM2 pulse width under load.
 - Worst-case task and boot deadlines and the board's IWDG LSI tolerance.
-- Installed pressure transducer transfer and operating voltage span.
+- Installed pressure transducer transfer and operating voltage span. On this board J6 P floats when no sensor is connected and the ADC reads about 0.61 V, inside the valid window, so an unplugged sensor is not detected as a fault. This was accepted for now: the sensor is fixed in the machine, and the machine relieves pump pressure.
 - Installed pump curve and commissioning flow ceiling.
 
 ## Software verification
@@ -76,7 +76,23 @@ Temporary host harnesses exercised the implementation against simulated register
 - Armed and running timer deletion, including self-delete, rearm, stop, callback completion and unknown handles.
 - Deferred mixed-type formatting with a transient source string and boot-held, bouncing and two-sample switch transitions.
 
-The remaining acceptance work is the isolated electrical and fault-injection bench sequence above. No firmware was uploaded and no on-board timings or output levels were measured.
+The remaining acceptance work is the isolated electrical and fault-injection bench sequence above.
+
+## Bench results (2026-12-09)
+
+These results come from the bare controller board on USB power only: mains disconnected and nothing connected to J1–J13. The tools were a multimeter and the dev build's log. Before the first upload, the factory flash and option bytes were backed up over DFU. The board shipped with Gaggiuino build 8271e21, with RDP 0xAA, TZEN 0 and PA15_PUPEN 0.
+
+| Check | Result |
+| --- | --- |
+| First upload | The board hung in `IWatchdog.begin()` with the watchdog not running; fixed by the backup-domain access described in section 1, 2, 8. The SRAM snapshot located the hang. |
+| Boot and watchdog | The board was captured for 30 minutes across 12 boots. Every boot's reset cause was NRST, DFU or a supply dip while probing; no boot was a watchdog reset. The longest uninterrupted run was 587 s. Faults went 0x1 → 0x4 → 0x6 within about 20 s of each boot (Boot, then Thermal with no thermocouple, then Timeout with no display). |
+| Option bytes | OPTR 0x0FEFF8AA; verification passed. |
+| Thermocouple absent | The thermocouple fault is reported, error 4 latches and the board does not reset. |
+| Zero cross | With no mains, `edges=0` and the gate stays unqualified and unauthorized. One press of the Black Pill KEY produced one captured edge with 1 µs ISR latency and no gate activity, so KEY is wired to PA0 and must never be pressed with mains connected. |
+| Outputs before firmware | With NRST held, PA15 read 0.4 mV and PA1 9.7 mV. In DFU, PA15 read about 0 and PA1 0–25 mV (floating). Boiler and pump therefore stay off in reset and DFU. With NRST held, PC13 sits at about 0.5 V and the Black Pill C13 LED (between 3V3 and PC13) is lit, so the carrier sinks that current; whether the valve SSR gets drive is still open. |
+| Pressure, no sensor | The reading was about 0.61 V and counted as valid; see the pressure item under Hardware details awaiting verification. |
+
+Switch mapping, the 5 V rail and the sensor's 0 bar voltage are left for on-machine debugging, because errors there are not severe. No timings were measured under load.
 
 ## Files changed
 
@@ -92,6 +108,7 @@ Paths under `lib/GaggiMateController/src/peripherals/` are abbreviated below. Th
 | lib/Stm32EspCompat/src/CoffeeHatPsm.h | Define initialized PSM state and command interfaces. |
 | lib/Stm32EspCompat/src/CoffeeHatPsm.cpp | Qualify captured edges and produce hardware-bounded pump pulses. |
 | lib/Stm32EspCompat/src/CoffeeHatLog.h | Capture typed log arguments and transient strings for deferred formatting. |
+| lib/Stm32EspCompat/src/CoffeeHatBenchDiag.h | Development build: RAM snapshot at 0x200BF000 readable over DFU. |
 | lib/Stm32EspCompat/src/EspCompat.cpp | Implement lossy logging, safe restart/task failure, delay wrapping and timer lifetime checks. |
 | lib/Stm32EspCompat/src/gm_esp_compat.h | Route HAL failures and development log macros, remove the old PSM interrupt overload. |
 | lib/Stm32EspCompat/src/esp_timer.h | Document callback argument and handle lifetime. |
