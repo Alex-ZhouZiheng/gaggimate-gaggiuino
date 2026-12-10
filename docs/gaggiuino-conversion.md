@@ -111,9 +111,9 @@ python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x0 gaggimate-gag
 
 If esptool cannot connect, hold the screen's **BOOT** button, tap **RST**, release BOOT and try again.
 
-After a restart the screen shows GaggiMate. Set up Wi-Fi the way GaggiMate describes it (the screen opens a
-"GaggiMate" access point until it has a network); see [gaggimate.eu](https://gaggimate.eu/). Note the screen's IP
-address: the web interface and the wireless tools use it.
+After a restart the screen shows GaggiMate. Set up Wi-Fi the way GaggiMate describes it: until the screen has a
+network it opens a "GaggiMate" access point, with its setup page at http://4.4.4.1/ (see
+[gaggimate.eu](https://gaggimate.eu/)). Note the screen's IP address: the web interface and the wireless tools use it.
 
 ## 4. Check both boards together, still without mains
 
@@ -185,9 +185,13 @@ controller switches back to the previous image by itself. A power cut during the
 
 For the screen, use the `-app.bin` file (not the merged image) with `ota-display`.
 
-**Do not use the "Update" button in GaggiMate's web interface or app.** It downloads upstream GaggiMate firmware,
-which is for other screens. The controller rejects an image that is not for the STM32, but the screen would need a USB
-flash to recover.
+The "Update" button in GaggiMate's web interface checks **this repository's** releases from v1.10.0-gaggiuino.2 on,
+and updates the controller (with the development build) and the screen. It only sees full releases, not
+pre-releases, and this path has not been tried on a machine yet; `scripts/gaggiuino_tools.py` is the tested way.
+
+**On v1.10.0-gaggiuino.1, do not press "Update".** That version still checks upstream GaggiMate, whose images are for
+other screens: the controller rejects an image that is not for the STM32, but the screen would need a USB flash to
+recover. Update to a later version with `ota-display` first.
 
 ## 7. Going back to Gaggiuino
 
@@ -219,7 +223,7 @@ python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x0 gaggiuino-scr
   opened at about 13 bar.
 - **Unplugged pressure sensor:** an open J6 input floats at about 0.6 V, inside the valid window, so a disconnected
   sensor is not detected as a fault.
-- **Update button:** see section 6.
+- **Update button on v1.10.0-gaggiuino.1:** it points at upstream GaggiMate; see section 6.
 
 ## Troubleshooting
 

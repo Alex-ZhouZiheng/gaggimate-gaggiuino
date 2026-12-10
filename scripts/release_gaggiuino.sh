@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Build the Gaggiuino port's firmware and publish it as a GitHub release of this repository.
+#
+#   scripts/release_gaggiuino.sh [--prerelease] [--notes FILE] <tag>      e.g. v1.10.0-gaggiuino.2
+#
+# The tag must be an annotated v* tag on a clean HEAD, so the firmware reports it as its version.
+# Assets:
+#   version.txt, display-firmware.bin, board-firmware.bin   read by the screen's built-in updater
+#                                                           (board-firmware.bin is the dev controller build)
+#   gaggimate-gaggiuino-*.bin, SHA256SUMS.txt               for people flashing by hand (see docs/gaggiuino-conversion.md)
+# GitHub's "latest" release never points at a pre-release, so the built-in updater only offers full releases.
+set -euo pipefail
+
+prerelease=()
+notes=()
+while [[ $# -gt 1 ]]; do
+    case "$1" in
+        --prerelease) prerelease=(--prerelease); shift ;;
+        --notes) notes=(--notes-file "$2"); shift 2 ;;
+        *) echo "unknown option $1" >&2; exit 2 ;;
+    esac
+done
+tag="${1:?usage: $0 [--prerelease] [--notes FILE] <tag>}"
+
+cd "$(git rev-parse --show-toplevel)"
+[[ -z "$(git status --porcelain)" ]] || { echo "working tree not clean" >&2; exit 1; }
+[[ "$(git describe --tags --exact-match --match 'v*' HEAD 2>/dev/null)" == "$tag" ]] ||
+    { echo "HEAD is not tagged $tag" >&2; exit 1; }
+
+for env in controller-gaggiuino controller-gaggiuino-dev display-sunton8048-gaggiuino; do
+    pio run -e "$env"
+done
+
+out="out/release-$tag"
+rm -rf "$out" && mkdir -p "$out"
+b=.pio/build
+d=$b/display-sunton8048-gaggiuino
+cp "$b/controller-gaggiuino/firmware.bin" "$out/gaggimate-gaggiuino-controller.bin"
+cp "$b/controller-gaggiuino-dev/firmware.bin" "$out/gaggimate-gaggiuino-controller-dev.bin"
+cp "$d/firmware.bin" "$out/gaggimate-gaggiuino-display-sunton8048-app.bin"
+esptool="$HOME/.platformio/packages/tool-esptoolpy/esptool.py"
+boot_app0="$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+python3 "$esptool" --chip esp32s3 merge_bin -o "$out/gaggimate-gaggiuino-display-sunton8048-merged.bin" \
+    --flash_mode keep --flash_freq keep --flash_size keep \
+    0x0 "$d/bootloader.bin" 0x8000 "$d/partitions.bin" 0xe000 "$boot_app0" 0x10000 "$d/firmware.bin"
+
+# Names the built-in updater (lib/OTA, src/display/plugins/WebUIPlugin.h) downloads.
+echo "$tag" > "$out/version.txt"
+cp "$out/gaggimate-gaggiuino-display-sunton8048-app.bin" "$out/display-firmware.bin"
+cp "$out/gaggimate-gaggiuino-controller-dev.bin" "$out/board-firmware.bin"
+
+(cd "$out" && sha256sum gaggimate-gaggiuino-*.bin > SHA256SUMS.txt)
+for f in "$out"/*.bin; do
+    grep -aq "$tag" "$f" || { echo "$f does not carry version $tag" >&2; exit 1; }
+done
+
+repo="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
+git push origin "$tag"
+gh release create "$tag" -R "$repo" --title "$tag" "${prerelease[@]}" "${notes[@]}" "$out"/*
