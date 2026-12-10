@@ -56,6 +56,8 @@ class GaggiMateClient {
     int getRssi() const;
     // Firmware transfer for the active link; BLE while searching, which also covers OTA-only legacy controllers.
     OtaSender *getOtaSender();
+    // Controller log lines arriving over the UART link (text without newline); runs on the link task.
+    void onControllerLog(std::function<void(const char *line, size_t length)> cb) { _logCb = std::move(cb); }
 
     // Forget the paired controller so the display can pair to a different one.
     void clearBonds() { _ble.clearBonds(); }
@@ -151,6 +153,7 @@ class GaggiMateClient {
     // Allocated only on boards with a wired link; the frame buffers are a few KB of internal RAM.
     std::unique_ptr<UartTransport> _uart;
     std::unique_ptr<UartOtaSender> _uartOta;
+    std::function<void(const char *, size_t)> _logCb;
     HardwareSerial *_uartPort = nullptr;
     uint8_t _uartRxPin = 0;
     uint8_t _uartTxPin = 0;

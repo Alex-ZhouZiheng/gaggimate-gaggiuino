@@ -94,11 +94,31 @@ bool UartTransport::sendOn(Channel channel, const uint8_t *data, size_t length) 
     return writeFrame(&header, CHANNEL_LEN, data, length);
 }
 
+bool UartTransport::trySendOn(Channel channel, const uint8_t *data, size_t length, size_t reserve) {
+    if (!_connected || _muted || channel >= CHANNEL_COUNT || data == nullptr || length == 0 || length > MAX_DATAGRAM)
+        return false;
+    if (_txMutex == nullptr || xSemaphoreTake(_txMutex, 0) != pdTRUE)
+        return false;
+    const size_t worst = gm_uart::cobsMaxEncodedLen(CHANNEL_LEN + length + CRC_LEN) + 1;
+    bool sent = false;
+    if (_stream.availableForWrite() >= static_cast<int>(worst + reserve)) {
+        const uint8_t header = channel;
+        sent = writeFrameLocked(&header, CHANNEL_LEN, data, length);
+    }
+    xSemaphoreGive(_txMutex);
+    return sent;
+}
+
 bool UartTransport::writeFrame(const uint8_t *header, size_t headerLen, const uint8_t *data, size_t length) {
+    lockTx();
+    const bool sent = writeFrameLocked(header, headerLen, data, length);
+    unlockTx();
+    return sent;
+}
+
+bool UartTransport::writeFrameLocked(const uint8_t *header, size_t headerLen, const uint8_t *data, size_t length) {
     if (headerLen + length + CRC_LEN > DECODE_CAP)
         return false;
-
-    lockTx();
     if (headerLen > 0)
         memcpy(_txStage, header, headerLen);
     if (length > 0)
@@ -112,7 +132,6 @@ bool UartTransport::writeFrame(const uint8_t *header, size_t headerLen, const ui
     _txEncoded[encLen++] = 0x00;
 
     const size_t written = _stream.write(_txEncoded, encLen);
-    unlockTx();
     return written == encLen;
 }
 

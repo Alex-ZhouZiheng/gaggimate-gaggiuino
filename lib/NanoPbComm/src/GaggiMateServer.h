@@ -55,6 +55,11 @@ class GaggiMateServer {
     bool isUpdating() const { return _ble.isUpdating() || isUartUpdating(); }
     // Fired on the OTA worker task when a firmware update over UART starts; register before init().
     void onUpdateStart(std::function<void()> cb) { _updateStartCb = std::move(cb); }
+    // Best effort: forwards one log line to the display over the UART link; false when it was dropped.
+    bool sendLog(const char *line, size_t length) {
+        return _uart && _uart->trySendOn(UartTransport::CHANNEL_LOG, reinterpret_cast<const uint8_t *>(line), length,
+                                         LOG_TX_RESERVE);
+    }
     LinkType getLinkType() const { return _link.activeType(); }
 
     void setSystemInfo(const String &hardware, const String &version, const gm::DeviceCapabilities &capabilities);
@@ -118,6 +123,7 @@ class GaggiMateServer {
     BleServerTransport _ble;
     std::unique_ptr<UartTransport> _uart;
     std::unique_ptr<UartOtaReceiver> _uartOta;
+    static constexpr size_t LOG_TX_RESERVE = 512; // TX buffer kept free for protocol and OTA frames
     GmUartPort *_uartPort = nullptr;
     uint8_t _uartRxPin = 0;
     uint8_t _uartTxPin = 0;

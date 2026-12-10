@@ -78,6 +78,32 @@ Temporary host harnesses exercised the implementation against simulated register
 
 The remaining acceptance work is the isolated electrical and fault-injection bench sequence above.
 
+## Wireless maintenance
+
+Once the controller sits in the machine there is no USB host. Everything below goes over Wi-Fi to the display, which
+relays it over the J1 link. It needs `display-sunton8048-coffeehat` on the screen; the routes live in
+`src/display/plugins/CoffeeHatTools.*`. `scripts/coffeehat_tools.py` drives them.
+
+| Route | What it does |
+|---|---|
+| `GET /api/controller-log?from=N` | The controller's log. Only the development build forwards it: each rendered line also goes out on `UartTransport::CHANNEL_LOG`, sent with `trySendOn`, which never waits on the TX lock and keeps 512 bytes of the TX buffer for protocol and OTA frames. The display keeps the last 64 KiB. |
+| `POST /api/controller-ota` | The raw controller `firmware.bin`. The display stores it in LittleFS, then streams it with the existing UART OTA protocol (`UartOta.h`). |
+| `POST /api/display-ota` | The raw display `firmware.bin`, written to the other app slot; the display restarts into it. |
+
+Controller update (`lib/Stm32EspCompat/src/CoffeeHatOta.*`, `Update.h`):
+- `BEGIN` stops all outputs (`Fault::Update`, latched until the next reset).
+- The image is written to the inactive bank, which always sits at 0x08100000. Pages are erased as the writes reach them.
+- `END` checks the programmed flash, not the received bytes: MD5 against the value the display sent, and a plausible
+  vector table. Only then is `FLASH_OPTR.SWAP_BANK` toggled. The restart reloads the option bytes, and the new image
+  runs from 0x08000000. The previous image stays in the other bank.
+- The handoff across the option-byte reload is kept in TAMP backup registers 0–3. These survive system and OBL resets
+  but not a power loss. `configureOptions()` accepts that OBL reset only when OPTR equals the recorded value.
+- The new image runs on trial. It is kept (`confirm()`) after 60 s with the display connected and no Boot or Stalled
+  fault. An IWDG, WWDG or software reset before that swaps back to the previous bank.
+- Limits: the rollback check runs in the new image's `setup()`, so an image that faults before `setup()` (in a global
+  constructor) cannot roll itself back; recover with USB DFU. A power loss during the trial keeps the new image.
+  After a DFU flash during a trial, a crash before confirmation swaps to the other bank.
+
 ## Bench results (2026-12-09)
 
 These results come from the bare controller board on USB power only: mains disconnected and nothing connected to J1–J13. The tools were a multimeter and the dev build's log. Before the first upload, the factory flash and option bytes were backed up over DFU. The board shipped with Gaggiuino build 8271e21, with RDP 0xAA, TZEN 0 and PA15_PUPEN 0.
@@ -110,6 +136,12 @@ Paths under `lib/GaggiMateController/src/peripherals/` are abbreviated below. Th
 | lib/Stm32EspCompat/src/CoffeeHatPsm.cpp | Qualify captured edges and produce hardware-bounded pump pulses. |
 | lib/Stm32EspCompat/src/CoffeeHatLog.h | Capture typed log arguments and transient strings for deferred formatting. |
 | lib/Stm32EspCompat/src/CoffeeHatBenchDiag.h | Development build: RAM snapshot at 0x200BF000 readable over DFU. |
+| lib/Stm32EspCompat/src/CoffeeHatOta.h, CoffeeHatOta.cpp | Dual-bank controller update: inactive-bank writes, MD5 and vector checks, SWAP_BANK handoff, trial and rollback. |
+| lib/Stm32EspCompat/src/Update.h | ESP32 Update API on the U585, backed by CoffeeHatOta. |
+| lib/NanoPbComm/src/uart/UartTransport.* | Add `CHANNEL_LOG` and the non-blocking `trySendOn`. |
+| lib/NanoPbComm/src/GaggiMateServer.h, GaggiMateClient.* | Send controller log lines; receive them on the display. |
+| src/display/plugins/CoffeeHatTools.* | Display routes for the controller log, controller update and display update (GM_COFFEEHAT_TOOLS). |
+| scripts/coffeehat_tools.py | Host tool: follow the controller log, push controller or display firmware. |
 | lib/Stm32EspCompat/src/EspCompat.cpp | Implement lossy logging, safe restart/task failure, delay wrapping and timer lifetime checks. |
 | lib/Stm32EspCompat/src/gm_esp_compat.h | Route HAL failures and development log macros, remove the old PSM interrupt overload. |
 | lib/Stm32EspCompat/src/esp_timer.h | Document callback argument and handle lifetime. |

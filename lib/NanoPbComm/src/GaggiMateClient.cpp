@@ -39,6 +39,10 @@ void GaggiMateClient::init(const String &deviceName) {
 
     if (_uart) {
         _uartOta->begin();
+        _uart->onChannelData(UartTransport::CHANNEL_LOG, [this](const uint8_t *data, size_t length) {
+            if (_logCb)
+                _logCb(reinterpret_cast<const char *>(data), length);
+        });
         _uartPort->setRxBufferSize(gm_uart::RX_BUFFER_SIZE);
         _uartPort->setTxBufferSize(gm_uart::TX_BUFFER_SIZE);
         _uartPort->begin(_uartBaud, SERIAL_8N1, _uartRxPin, _uartTxPin);

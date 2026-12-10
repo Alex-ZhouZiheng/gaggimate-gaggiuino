@@ -1,21 +1,43 @@
-// The controller cannot be updated over the display UART yet: begin() refuses, so the display's
-// UartOtaSender gets STATUS_BEGIN_FAILED and the running image stays untouched.
-// TODO(WP3): dual-bank flash update (U585 has 2 x 1 MiB banks + SWAP_BANK).
+// ESP32 Update API on the U585, used by UartOtaReceiver: the image goes into the inactive flash bank and is checked
+// (MD5 over the programmed flash, vector table) before CoffeeHatOta.h swaps the banks.
 #pragma once
 #include <Arduino.h>
 
 #define U_FLASH 0
-#define UPDATE_ERROR_UNSUPPORTED 99
 
 class UpdateClass {
   public:
-    bool begin(size_t, int = U_FLASH) { return false; }
-    bool setMD5(const char *) { return false; }
-    size_t write(uint8_t *, size_t) { return 0; }
-    bool end(bool = false) { return false; }
-    bool isRunning() const { return false; }
-    void abort() {}
-    uint8_t getError() const { return UPDATE_ERROR_UNSUPPORTED; }
-    const char *errorString() const { return "firmware update over UART is not supported on STM32 yet"; }
+    enum Error : uint8_t {
+        ERR_OK = 0,
+        ERR_TOO_LARGE = 1,
+        ERR_BUSY = 2,     // a swap is already armed
+        ERR_FLASH = 3,    // unlock, erase or program failed
+        ERR_SIZE = 4,     // end() before all bytes arrived, or more than announced
+        ERR_MD5 = 5,      // programmed flash does not match the announced MD5
+        ERR_IMAGE = 6,    // no plausible Cortex-M vector table
+        ERR_SWAP = 7,     // option-byte programming failed
+        ERR_NOT_RUNNING = 8,
+    };
+    bool begin(size_t size, int = U_FLASH);
+    bool setMD5(const char *hex);
+    size_t write(uint8_t *data, size_t length);
+    bool end(bool = false);
+    bool isRunning() const { return running; }
+    void abort();
+    uint8_t getError() const { return error; }
+    const char *errorString() const;
+
+  private:
+    bool running = false;
+    uint8_t error = ERR_OK;
+    size_t size = 0, received = 0, programmed = 0;
+    uint32_t erasedPages = 0;
+    alignas(4) uint8_t pending[16]{};
+    size_t pendingLen = 0;
+    uint8_t expectedMd5[16]{};
+    bool haveMd5 = false;
+
+    bool fail(Error e);
+    bool program(const uint8_t *quadword);
 };
 extern UpdateClass Update;

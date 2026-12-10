@@ -78,6 +78,9 @@ void WebUIPlugin::setup(Controller *_controller, PluginManager *_pluginManager) 
 }
 
 void WebUIPlugin::loop() {
+#if defined(GM_COFFEEHAT_TOOLS) && GM_COFFEEHAT_TOOLS
+    coffeeHatTools.loop();
+#endif
     if (updating) {
         // Pass which component is being flashed: a controller update streams the
         // firmware over the controller link (BLE wants low latency), a display update
@@ -245,6 +248,9 @@ void WebUIPlugin::setupServer() {
     // The web UI is embedded in firmware flash and served from the memory-mapped blob (see serveWebAsset). It is no
     // longer in LittleFS, so OTA never touches the partition holding profiles/shots. The catch-all onNotFound handles
     // every path not claimed by an explicit server.on()/api route above. [GM-106]
+#if defined(GM_COFFEEHAT_TOOLS) && GM_COFFEEHAT_TOOLS
+    coffeeHatTools.setup(controller, pluginManager, server);
+#endif
     server.onNotFound([this](AsyncWebServerRequest *request) { serveWebAsset(request); });
     wsHandler.attach(server);
 }

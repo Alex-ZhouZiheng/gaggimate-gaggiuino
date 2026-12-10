@@ -1,5 +1,6 @@
 #include "CoffeeHatSafety.h"
 #include "EspWire.h"
+#include "CoffeeHatOta.h"
 #include "Update.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -28,6 +29,8 @@ EspTwoWire Wire1;
 // ---------------------------------------------------------------------------------------------------------------- ESP
 
 void EspClass::restart() {
+    if (coffee::ota::launchPending())
+        coffee::ota::launch(); // a verified update waits for the option-byte reload that swaps the banks
     gm_fatal_reset();
     __builtin_unreachable();
 }
@@ -93,6 +96,7 @@ bool schedulerRunning() { return xTaskGetSchedulerState() == taskSCHEDULER_RUNNI
 #if GM_LOG_LEVEL > 0
 QueueHandle_t logs;
 volatile unsigned droppedLogs;
+coffee::log::RemoteSink volatile remoteSink;
 void drain(void *) {
     coffee::log::Record record;
     for (;;) {
@@ -105,6 +109,8 @@ void drain(void *) {
             record.render(line+prefix, sizeof(line)-prefix, record);
             size_t len = strlen(line);
             std::memcpy(const_cast<char *>(diag.lastLine), line, len + 1);
+            if (const auto sink = remoteSink)
+                sink(line, len);
             // The USB IRQ can reset the queue and free class data on disconnect.
             // Make a single bounded enqueue while it cannot invalidate either.
             coffee::Guard lock;
@@ -168,6 +174,7 @@ void coffee::log::enqueue(Record &record) {
         ++coffee::bench::diag().enqueueFailed;
     }
 }
+void coffee::log::setRemoteSink(RemoteSink sink) { remoteSink = sink; }
 void coffee::log::snapshotUsb() {
     volatile auto &diag = coffee::bench::diag();
     diag.devState = hUSBD_Device_CDC.dev_state;

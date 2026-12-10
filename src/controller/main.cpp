@@ -5,6 +5,7 @@
 GaggiMateController controller(BUILD_GIT_VERSION);
 
 #ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatOta.h>
 #include <CoffeeHatSafety.h>
 #include <IWatchdog.h>
 #include <freertos/FreeRTOS.h>
@@ -18,6 +19,7 @@ static constexpr UBaseType_t CONTROLLER_TASK_PRIORITY = 1;
 static constexpr uint32_t WATCHDOG_TIMEOUT_US = 2000000;
 
 static uint32_t bootResetFlags;
+static coffee::ota::Boot otaBoot = coffee::ota::Boot::Normal;
 
 #if GM_LOG_LEVEL >= 3
 // Development build only. Repeated every 10 s because USB CDC drops whatever is written before a terminal opens the
@@ -38,6 +40,10 @@ static void logBootState() {
 static void controllerTask(void *) {
     if (coffee::faults & coffee::Options)
         ESP_LOGE("main", "PA15 option-byte verification failed; outputs inhibited");
+    if (otaBoot == coffee::ota::Boot::Trial)
+        ESP_LOGI("main", "Running updated firmware %s on trial", BUILD_GIT_VERSION);
+    else if (otaBoot == coffee::ota::Boot::RolledBack)
+        ESP_LOGE("main", "Updated firmware crashed on trial; rolled back to %s", BUILD_GIT_VERSION);
     controller.setup();
     coffee::finishBoot();
 #if GM_LOG_LEVEL >= 3
@@ -46,6 +52,10 @@ static void controllerTask(void *) {
     for (;;) {
         controller.loop();
         coffee::heartbeat(coffee::ControllerTask);
+#ifdef GM_OTA_CRASH_TEST // test image for the update rollback: fault 15 s after boot
+        if (millis() > 15000)
+            *reinterpret_cast<volatile uint32_t *>(0xFFFFFFF0u) = 0;
+#endif
 #if GM_LOG_LEVEL >= 3
         if (millis() - lastBootLog >= 10000) {
             lastBootLog = millis();
@@ -67,6 +77,9 @@ void setup() {
     HAL_PWR_EnableBkUpAccess();
     IWatchdog.begin(WATCHDOG_TIMEOUT_US);
     HAL_PWR_DisableBkUpAccess();
+    // A firmware update swaps flash banks through an option-byte reload; this boot may be its trial run, or a crash
+    // in the trial may send us back to the previous bank (no return then).
+    otaBoot = coffee::ota::boot(flags);
     if (!coffee::configureOptions(flags))
         coffee::inhibit(coffee::Options);
     else

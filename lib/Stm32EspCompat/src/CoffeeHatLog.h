@@ -40,6 +40,10 @@ struct Record {
 bool available();
 void enqueue(Record &record);
 void snapshotUsb(); // development build: copy USB CDC state into coffee::bench::diag()
+// Second destination besides USB: the display link (see GaggiMateServer::sendLog). Called from the log task with one
+// rendered line (no newline); it must not block. Returns false when the line was dropped.
+using RemoteSink = bool (*)(const char *line, size_t length);
+void setRemoteSink(RemoteSink sink);
 
 template <class... T, size_t... I> void render(char *buffer, size_t size, const Record &record, std::index_sequence<I...>) {
     std::snprintf(buffer, size, record.format, record.args[I].template get<T>()...);

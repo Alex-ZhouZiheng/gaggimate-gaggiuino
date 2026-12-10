@@ -11,7 +11,11 @@
 #include <peripherals/NtcThermistor.h>
 #include <utility>
 #ifdef ARDUINO_ARCH_STM32
+#include <CoffeeHatLog.h>
+#include <CoffeeHatOta.h>
 #include <CoffeeHatSafety.h>
+// An updated image is kept once it has run this long with the display connected (see CoffeeHatOta.h).
+constexpr unsigned long OTA_CONFIRM_AFTER_MS = 60000;
 #endif
 
 constexpr uint32_t ADDON_GEARPUMP = 7;
@@ -196,6 +200,11 @@ void GaggiMateController::setup() {
     _comms.enableUart(_config.ext4Pin, _config.ext5Pin);
     // Flash writes stall the control loops, so a UART update starts from all outputs off.
     _comms.onUpdateStart([this]() { stopOutputs(); });
+#if defined(ARDUINO_ARCH_STM32) && GM_LOG_LEVEL > 0
+    // Development build: mirror the log to the display, which serves it at /api/controller-log.
+    static GaggiMateServer *logLink = &_comms;
+    coffee::log::setRemoteSink([](const char *line, size_t length) { return logLink->sendLog(line, length); });
+#endif
     // Steam switch held at power-on opens the BLE pairing window; read it here since steamBtn->setup() runs later.
     _comms.init("GPBLS", _config.name.c_str(), _version, capabilities, isBondingSwitchOn());
 
@@ -515,6 +524,12 @@ void GaggiMateController::loop() {
     }
 #if defined(ARDUINO_ARCH_STM32) && GM_LOG_LEVEL >= 3
     logBenchDiagnostics(now);
+#endif
+#ifdef ARDUINO_ARCH_STM32
+    // Keep an updated image once it has run a while with the display connected and nothing stalled.
+    if (coffee::ota::trialPending() && now > OTA_CONFIRM_AFTER_MS && _comms.isConnected() &&
+        !(coffee::faults & (coffee::Boot | coffee::Stalled)))
+        coffee::ota::confirm();
 #endif
     delay(_config.capabilites.dualBoiler ? 50 : 250);
 #ifndef ARDUINO_ARCH_STM32

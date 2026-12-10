@@ -12,6 +12,9 @@
 #include <display/core/Plugin.h>
 #include <display/plugins/WebSocketHandler.h>
 #include <display/util/PsramAllocator.h>
+#if defined(GM_COFFEEHAT_TOOLS) && GM_COFFEEHAT_TOOLS
+#include <display/plugins/CoffeeHatTools.h>
+#endif
 
 constexpr size_t UPDATE_CHECK_INTERVAL = 30 * 60 * 1000;
 constexpr size_t DNS_PERIOD = 50;
@@ -68,6 +71,9 @@ class WebUIPlugin : public Plugin {
 
     GitHubOTA *ota = nullptr;
     AsyncWebServer server;
+#if defined(GM_COFFEEHAT_TOOLS) && GM_COFFEEHAT_TOOLS
+    CoffeeHatTools coffeeHatTools;
+#endif
     WebSocketHandler wsHandler;
     Controller *controller = nullptr;
     PluginManager *pluginManager = nullptr;

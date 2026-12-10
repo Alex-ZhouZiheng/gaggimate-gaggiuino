@@ -9,7 +9,8 @@
 
 // Serial transport, one class for both ends (no server/client split); frames per UartFraming.h, CRC guards the raw UART.
 // "Connected" = both ends hear each other: a valid frame within LINK_TIMEOUT_MS plus the peer's keepalive confirming ours.
-// Every frame carries a channel byte: CHANNEL_PROTOCOL feeds the Endpoint, CHANNEL_OTA the controller firmware update.
+// Every frame carries a channel byte: CHANNEL_PROTOCOL feeds the Endpoint, CHANNEL_OTA the controller firmware update,
+// CHANNEL_LOG the controller's log lines.
 //
 // Not interrupt-driven, so loop() has to be called regularly (same place as
 // Endpoint::loop()). Caller sets up the serial port; we just take a Stream.
@@ -18,6 +19,7 @@ class UartTransport : public Transport {
     enum Channel : uint8_t {
         CHANNEL_PROTOCOL = 0, // nanopb Frames, delivered through Transport::onData
         CHANNEL_OTA = 1,      // controller firmware update, see UartOta.h
+        CHANNEL_LOG = 2,      // controller log lines (text, no newline), controller -> display only
         CHANNEL_COUNT
     };
 
@@ -34,6 +36,9 @@ class UartTransport : public Transport {
 
     bool send(const uint8_t *data, size_t length) override { return sendOn(CHANNEL_PROTOCOL, data, length); }
     bool sendOn(Channel channel, const uint8_t *data, size_t length);
+    // Lossy variant for best-effort traffic: never waits on the TX lock and only sends while the link is up and the
+    // port buffer has the frame plus `reserve` bytes free, so it cannot delay protocol or OTA frames.
+    bool trySendOn(Channel channel, const uint8_t *data, size_t length, size_t reserve);
     bool isConnected() const override { return _connected; }
     size_t maxDatagram() const override { return MAX_PROTOCOL_DATAGRAM; }
 
@@ -87,6 +92,7 @@ class UartTransport : public Transport {
     void processByte(uint8_t byte);
     void handleFrame(const uint8_t *block, size_t blockLen);
     bool writeFrame(const uint8_t *header, size_t headerLen, const uint8_t *data, size_t length);
+    bool writeFrameLocked(const uint8_t *header, size_t headerLen, const uint8_t *data, size_t length); // holds _txMutex
     void sendKeepalive();
     void dropLink();
     void setConnected(bool connected);
