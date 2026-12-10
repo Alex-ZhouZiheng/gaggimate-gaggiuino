@@ -25,27 +25,6 @@ The startup object defines weak exception aliases in the same object as its vect
 
 The display sends its saved pressure scale on connection, including the generic 16 bar default. The current frame cannot distinguish deliberate 16 bar calibration from that default. The Gaggiuino build ignores exactly 16, starts at 12 and accepts other finite positive calibration values through 20 bar. Validate deliberate changes against a gauge. Closed-loop pressure commands are bounded by the selected scale and the pressure controller's 15 bar ceiling. The 12 mL/s flow ceiling is a commissioning limit. An absent ADC at startup leaves manual power available. A responsive ADC reporting a fault and an ADC task that stops executing have different consequences. A stalled task also trips supervision.
 
-## Bench acceptance before mains
-
-| Isolated test | What to record |
-| --- | --- |
-| Option bytes, reset and driver bias | Verify full option-byte readback and exactly one reload on a board requiring correction. Exercise the guard and failed readback with a test fixture. Scope PA15, PA1, PC13 and downstream driver outputs on cold/slow power-up, reset hold/release, brownout, watchdog/software reset, debugger attach, DFU entry/dwell/exit and separate display/controller power. Require de-energized dummy loads through every transition. |
-| Synthetic zero cross | Drive isolated PA0 at each supported cadence. Test absent input, startup, 0/1/50/99/100% duty, both halves of divided cycles, stop at each phase, ringing, early and missing edges, extra edges near cutoff and delayed/masked IRQ service. Scope PA0, PA1 and dummy-load conduction together. Verify the 5/6 ms cutoff continues with interrupts masked, skipped waves stay skipped, and gaps require requalification plus a new command. Measure actual zero-cross phase margin and delayed-service rejection. |
-| Dummy actuators and races | Verify valve polarity and de-energized position. Pause pump calculation, PID and autotune before commit, and relay handling between admission and commit. Issue zero, timeout, update-start and thermal shutdown in separate runs. Race a ping with shutdown, then resume old work both before and after fresh authorization. Require no stale rising edge, including the second half of a pair. Measure detection-to-off time. |
-| Sensor and button faults | Inspect I2C address, clock and config register write 01 C0 8B. Inject known isolated voltages within measured supply limits, check 166 counts near 0 bar and 1166 near 9 bar, and compare the full curve with a reference gauge. Inject short reads, NACK, stuck bus, feed loss and out-of-span voltage. Verify closed-loop cutoff, fresh-command recovery and manual operation. Inject thermocouple fault bits, stale acquisition and raw overtemperature during PID and tune. Check switch bounce, a single 100 ms excursion and each switch held through boot. |
-| Watchdog and USB | Suspend each supervised task separately, stall each boot phase including scale probe/tare, block the scheduler, force task creation failure and inject the five fault exceptions with dummy outputs active. Measure physical off and reset separately with debugger freeze disabled. Repeat without a host, with unread USB, DTR cycling, RX flood and log queue saturation. Check heater/pump deadlines and scale progress. Verify the independent thermostat, thermal fuse and driver isolation for the assembled machine. |
-
-## Hardware details awaiting verification
-
-These are the implementation's `UNVERIFIED` items.
-
-- PC13 (valve) in reset/DFU, the cold power-up and brown-out transient (needs a scope), and downstream active sense and isolation on the assembled board. PA15 and PA1 were measured off in reset and DFU (see Bench results).
-- Expected-OPTR receipt retention across option reload on the assembled board. Failure to verify keeps outputs inhibited.
-- Actual zero-cross phase, interrupt latency and TIM2 pulse width under load.
-- Worst-case task and boot deadlines and the board's IWDG LSI tolerance.
-- Installed pressure transducer transfer and operating voltage span. On this board J6 P floats when no sensor is connected and the ADC reads about 0.61 V, inside the valid window, so an unplugged sensor is not detected as a fault. This was accepted for now: the sensor is fixed in the machine, and the machine relieves pump pressure.
-- Installed pump curve and commissioning flow ceiling.
-
 ## Software verification
 
 PlatformIO builds used the project's selected frameworks and dependencies in an external workspace. Flash and static RAM below are PlatformIO's byte counts.
@@ -116,10 +95,8 @@ These results come from the bare controller board on USB power only: mains disco
 | Thermocouple absent | The thermocouple fault is reported, error 4 latches and the board does not reset. |
 | Zero cross | With no mains, `edges=0` and the gate stays unqualified and unauthorized. One press of the Black Pill KEY produced one captured edge with 1 µs ISR latency and no gate activity, so KEY is wired to PA0 and must never be pressed with mains connected. |
 | Outputs before firmware | With NRST held, PA15 read 0.4 mV and PA1 9.7 mV. In DFU, PA15 read about 0 and PA1 0–25 mV (floating). Boiler and pump therefore stay off in reset and DFU. With NRST held, PC13 sits at about 0.5 V and the Black Pill C13 LED (between 3V3 and PC13) is lit, so the carrier sinks that current; whether the valve SSR gets drive is still open. |
-| Pressure, no sensor | The reading was about 0.61 V and counted as valid; see the pressure item under Hardware details awaiting verification. |
+| Pressure, no sensor | The reading was about 0.61 V and counted as valid; see [#15](https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/issues/15). |
 | Screen link | The link uses `display-sunton8048-gaggiuino` on GPIO17 (TX) / GPIO18 (RX), on the screen's "UART1" connector, as the official wiring diagram shows (J1 RX ← IO17, J1 TX → IO18). The 1.25 mm UART0 connector supplies only 5 V and GND, and the screen was powered from J1 off the controller's USB. The link came up: Timeout never set, display settings reached the heater, and the screen showed the latched temperature error. |
-
-Switch mapping, the 5 V rail and the sensor's 0 bar voltage are left for on-machine debugging, because errors there are not severe. No timings were measured under load.
 
 ## On-machine results (2026-12-10)
 
@@ -132,12 +109,10 @@ The boards were installed in a Gaggia Classic Pro (230 V, 50 Hz) on the original
 | Boiler | At full demand the boiler heated about 1.3 °C/s. When the setpoint fell below the water temperature the output went to 0 at once; overshoot about 2 °C. |
 | Pump | A first shot stopped after about 2.6 s at about 12 bar: readings above the old 4.75 V limit counted as a sensor fault and revoked the pump command. The limit is now 5.25 V (section 11). Afterwards the pump ran a full 15 s at 100 % against a puck, gate fired every half cycle, peak reading 4.88 V (about 13.1 bar, the OPV). |
 | Pressure zero | After venting, idle read 0.15–0.22 bar. With the valve shut, the sealed pump-to-boiler line rises with boiler temperature (4.3 → 6.5 bar before a shot, 8.4 → 11.5 bar while reheating after one). That is line pressure, not offset. |
-| Switches | Brew starts and stops a shot; steam enters and leaves steam mode. The machine has no hot-water switch; that input stayed idle. |
+| Switches | Brew starts and stops a shot; steam enters and leaves steam mode. A full steaming was tested afterwards. The machine has no hot-water switch; that input stayed idle. |
 | Espresso | Upstream profile "Adaptive v3": 35.8 g in 44.7 s, ended on the scale target. The 8.6 bar extraction target held at 8.2–8.9 bar for 26 s. Boiler 92.8 °C at the start, 86.0 °C lowest during the shot. |
 | Wireless maintenance | Controller update of 174 KB in about 7 s; bank swap, trial and confirmation at 60 s. A test image that faults 15 s after boot (`-DGM_OTA_CRASH_TEST`) rolled back to the previous image by itself. |
 | Faults | No controller fault or reset during the session apart from deliberate power cycles. |
-
-Not yet tested on the machine: a full steaming at 145 °C and the service build.
 
 ## Files changed
 

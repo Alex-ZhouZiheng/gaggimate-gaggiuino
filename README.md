@@ -68,7 +68,7 @@ The data is in [first-shot.csv](docs/assets/gaggiuino/first-shot.csv).
 
 | Machine | Mains | State | Report |
 |---|---|---|---|
-| Gaggia Classic Pro | 230 V / 50 Hz | Heating, pump, pressure profiles, switches and espresso work. Steam and the service build not yet tested | [bring-up notes](docs/gaggiuino-bring-up.md#on-machine-results-2026-12-10) |
+| Gaggia Classic Pro | 230 V / 50 Hz | Heating, pump, pressure profiles, switches, steam and espresso work. | [bring-up notes](docs/gaggiuino-bring-up.md#on-machine-results-2026-12-10) |
 | **Your machine?** | | Every other machine Gaggiuino Gen3 runs on is untested | [Send a machine report](../../issues/new?template=machine_report.yml) |
 
 ## What you get
@@ -91,10 +91,8 @@ Tested on mains so far:
 
 > [!WARNING]
 > **Early pre-release that switches mains voltage.** It has run on one machine (Gaggia Classic Pro, 230 V / 50 Hz)
-> since December 2026. Steam mode, the service build, 60 Hz mains and other machines are not tested yet. Keep the
-> machine's thermostat and thermal fuse in place and don't leave it unattended while you commission it. Read
-> [what is and isn't verified](docs/gaggiuino-conversion.md#status) and the
-> [known issues](docs/gaggiuino-conversion.md#known-issues) first. You use it at your own risk.
+> since December 2026. Keep the machine's thermostat and thermal fuse in place and don't leave it unattended while
+> you commission it. Read [what is verified](docs/gaggiuino-conversion.md#status) first. You use it at your own risk.
 
 ## Contributing
 

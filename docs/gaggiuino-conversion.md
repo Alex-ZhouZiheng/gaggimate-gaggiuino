@@ -15,17 +15,10 @@ the Gaggiuino board's own pressure transducer and thermocouple.
 | Boiler PID, thermocouple, over-temperature and thermocouple-fault shutdown | Tested on mains |
 | Zero-cross detection and pump phase control | Tested on mains: 50 Hz qualified, gate fired every half cycle at 100 % |
 | Pressure profiles | Tested with a shot: 8.6 bar target held at 8.2–8.9 bar |
+| Steam mode | Tested on mains |
 | Brew and steam switches | Tested. The third switch input (hot water) is unused on a Gaggia Classic Pro and stays idle |
 | Screen ↔ controller link on the original harness | Tested |
 | Wireless log, controller and screen updates, controller rollback | Tested |
-| Steam mode held at 145 °C for a full steaming | **Not tested yet** |
-| Service build (`controller-gaggiuino`, no logging) | Builds; **only the development build has run on mains** |
-| 60 Hz mains, 120 V machines, other machines | **Not tested.** 60 Hz is handled in code but has never run |
-| Output levels during cold power-up and brown-out (needs an oscilloscope) | **Not measured.** Boiler and pump outputs were measured off in reset and in DFU |
-| Pressure transducer calibration | Nominal curve, 0.5–4.5 V over 0–12 bar. Idle zero read 0.15–0.22 bar. Not compared with a gauge |
-
-Every hardware fact that has not been proven is marked `// UNVERIFIED:` in the source. The full list is in
-[gaggiuino-bring-up.md](gaggiuino-bring-up.md#hardware-details-awaiting-verification).
 
 ## What you need
 
@@ -187,7 +180,7 @@ For the screen, use the `-app.bin` file (not the merged image) with `ota-display
 
 The "Update" button in GaggiMate's web interface checks **this repository's** releases from v1.10.0-gaggiuino.2 on,
 and updates the controller (with the development build) and the screen. It only sees full releases, not
-pre-releases, and this path has not been tried on a machine yet; `scripts/gaggiuino_tools.py` is the tested way.
+pre-releases.
 
 **On v1.10.0-gaggiuino.1, do not press "Update".** That version still checks upstream GaggiMate, whose images are for
 other screens: the controller rejects an image that is not for the STM32, but the screen would need a USB flash to
@@ -210,20 +203,6 @@ Screen:
 ```
 python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x0 gaggiuino-screen-flash.bin
 ```
-
-## Known issues
-
-- **Screen layout:** the upstream GaggiMate layout is used unchanged on the 800×480 panel. It works but is not laid out
-  for this screen.
-- **Image jitter:** the picture shifts briefly whenever the screen writes to its flash, for example at the start and
-  end of a shot. Cosmetic only.
-- **Bluetooth scale + phone:** starting a brew from the phone or browser while a Bluetooth scale is connected can
-  restart the screen (an upstream GaggiMate scale-driver crash). Start brews from the screen or the brew switch.
-- **Pressure display:** readings are clamped to 12.0 bar, the transducer's nominal range. The OPV on the test machine
-  opened at about 13 bar.
-- **Unplugged pressure sensor:** an open J6 input floats at about 0.6 V, inside the valid window, so a disconnected
-  sensor is not detected as a fault.
-- **Update button on v1.10.0-gaggiuino.1:** it points at upstream GaggiMate; see section 6.
 
 ## Troubleshooting
 

@@ -16,8 +16,7 @@ other machines testing it and reporting back, so a careful report is as valuable
 | You have | You can |
 |---|---|
 | A Gaggiuino Gen3 machine other than a 230 V Gaggia Classic Pro | Convert it, run the checks in the [conversion guide](docs/gaggiuino-conversion.md), and open a **machine report**. Partial reports help too, for example a bench check without mains. |
-| A converted machine | Report bugs with logs, try untested features (steam, the service build), and confirm or correct the guide. |
-| A multimeter, a logic analyser or an oscilloscope | Help close the open hardware items in [gaggiuino-bring-up.md](docs/gaggiuino-bring-up.md#hardware-details-awaiting-verification), such as output levels during power-up and brown-out. |
+| A converted machine | Report bugs with logs, pick up an issue labelled [needs testing](../../issues?q=is%3Aopen+label%3A%22needs+testing%22), and confirm or correct the guide. |
 | C++ or web experience | Pick an issue labelled `help wanted`, or the larger open work: a screen layout made for 800×480. |
 
 Questions about GaggiMate itself (profiles, the web interface, scales) are usually answered at
