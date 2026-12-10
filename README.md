@@ -1,59 +1,80 @@
-<p align="center">
-<img src="docs/assets/logo.png" alt="Logo" width="250px" />
-<br />
-  
-[![](https://dcbadge.vercel.app/api/server/APw7rgPGPf)](https://discord.gg/APw7rgPGPf)
-[![CC BY-NC-SA 4.0][cc-by-nc-sa-shield]][cc-by-nc-sa]
-[![Sonar QG][sonar-shield]][sonar-url]
-[![Sonar Violations][sonar-violations]][sonar-url]
-[![Sonar Tech Debt][sonar-tech-debt]][sonar-url]
+# GaggiMate for the Gaggiuino CoffeeHat
 
+This is an unofficial port of [GaggiMate](https://github.com/jniebuhr/gaggimate) to the hardware of a Gaggiuino Gen3 build:
 
-</p>
+- **Controller:** Gaggiuino CoffeeHat PCB v3.0 with its plug-in STM32U585 (Black Pill) board.
+- **Screen:** Sunton ESP32-8048S043C, the 4.3" 800×480 touch screen of the Gaggiuino kit.
 
-This project upgrades a Gaggia espresso machine with smart controls to improve your coffee-making experience. By adding a display and custom electronics, you can monitor and control the machine more easily.
+If your machine already runs Gaggiuino on this hardware, you can switch to GaggiMate firmware without buying new
+electronics or changing the wiring. The controller board, screen and harness all stay as they are; only the firmware on
+the two boards changes. Your Gaggiuino firmware can be backed up first and restored later.
 
-<img src="docs/assets/gaggimate_poster.jpg" alt="Gaggia Classic Installation" width="500" />
+This project is not affiliated with GaggiMate or Gaggiuino. Questions about this port belong in this repository's
+issues, not with either upstream project.
 
-## Features
+> [!WARNING]
+> **Early, lightly tested software that switches mains voltage.** It has run on one machine (Gaggia Classic Pro,
+> 230 V / 50 Hz) since December 2026. A firmware or wiring fault can overheat the boiler or run the pump unattended.
+> Keep the machine's thermostat and thermal fuse in place, never leave it on unattended while you commission it, and
+> read [what is and isn't verified](docs/coffeehat-conversion.md#status) before you start. You use it at your own risk.
 
-- **Temperature Control**: Monitor the boiler temperature to ensure optimal brewing conditions.
-- **Brew timer**: Set a target duration and run the brewing for the specific time.
-- **Steam and Hot Water mode**: Control the pump and valve to run the respective task.
-- **Safety Features**: Automatic shutoff if the system becomes unresponsive or overheats.
-- **User Interface**: Simple, intuitive display to control and monitor the machine.
+## What works
 
-## Screenshots and Images
+Tested on mains with a real espresso shot:
 
-<img src="docs/assets/standby-screen.png" alt="Standby Screen" width="300px" />
-<img src="docs/assets/brew-screen.png" alt="Brew Screen" width="300px" />
-<img src="docs/assets/pcb_render.png" alt="PCB Render" width="300px" />
+- Boiler temperature control (PID), with the thermocouple fault and over-temperature shutdown.
+- Pump phase control synchronised to the mains zero crossing, including pressure and flow profiles from GaggiMate.
+- Pressure sensor, brew and steam switches, solenoid valve.
+- Screen ↔ controller link on the original harness.
+- Wireless maintenance: read the controller's log, and update both the controller and the screen over Wi-Fi through the
+  screen, with automatic rollback if a new controller image fails to start.
 
-### How to buy
+Not done yet: a screen layout made for the 800×480 panel (the upstream layout is used as is), and several items listed
+in the guide's [known issues](docs/coffeehat-conversion.md#known-issues).
 
-You can buy your kit on https://shop.gaggimate.eu/
+## Getting started
 
-## How It Works
+Follow **[docs/coffeehat-conversion.md](docs/coffeehat-conversion.md)**: what you need, backing up Gaggiuino, flashing
+both boards, commissioning, wireless updates and going back to Gaggiuino.
 
-The display allows you to control the espresso machine and see live temperature updates. If the machine becomes unresponsive or the temperature goes too high, it will automatically turn off for safety.
+Prebuilt firmware is attached to the [releases](../../releases). To build it yourself, see [Building](#building).
 
-## Docs
+## Building
 
-The docs were moved to [https://gaggimate.eu/](https://gaggimate.eu/). You can find all sourcing and assembly information there.
-Additional documentation for the WebSocket API can be found in [docs/websocket-api.yaml](docs/websocket-api.yaml).
+```
+pip install platformio
+pio run -e controller-coffeehat-dev        # controller, with the diagnostic log (recommended while commissioning)
+pio run -e controller-coffeehat            # controller, service build without logging
+pio run -e display-sunton8048-coffeehat    # screen
+```
 
-## Hardware Files
+The screen's web interface is embedded at build time; run `scripts/build_webui.sh` first (needs Node.js), or the build
+embeds an empty placeholder.
 
-The hardware files were moved to [gaggimate/parts](https://github.com/gaggimate/parts).
+| Environment | What |
+|---|---|
+| `controller-coffeehat` | STM32U585 service build: no USB, logging off |
+| `controller-coffeehat-dev` | STM32U585 with USB-CDC log, zero-cross/gate diagnostics and wireless log forwarding |
+| `display-sunton8048-coffeehat` | Sunton screen with the controller link on its UART1 connector (GPIO17/18) |
+| `display-sunton8048` | Sunton screen without the controller link (UI development) |
+| `controller`, `display`, … | Upstream GaggiMate targets, unchanged |
 
-## License
+## Documentation
 
-This work is licensed under CC BY-NC-SA 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by-nc-sa/4.0/
+- [docs/coffeehat-conversion.md](docs/coffeehat-conversion.md): conversion guide.
+- [docs/coffeehat-bring-up.md](docs/coffeehat-bring-up.md): how the CoffeeHat support is implemented (safe-off,
+  watchdog, zero-cross and pump gate, pressure input, dual-bank updates) and the bench and on-machine results.
+- [README.upstream.md](README.upstream.md): the upstream GaggiMate README. User documentation for GaggiMate itself
+  (screens, profiles, settings, web interface) is at [gaggimate.eu](https://gaggimate.eu/).
 
-[sonar-violations]: https://img.shields.io/sonar/blocker_violations/jniebuhr_gaggimate?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge
-[sonar-shield]: https://img.shields.io/sonar/quality_gate/jniebuhr_gaggimate?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge
-[sonar-tech-debt]: https://img.shields.io/sonar/tech_debt/jniebuhr_gaggimate?server=https%3A%2F%2Fsonarcloud.io&style=for-the-badge
-[sonar-url]: https://sonarcloud.io/project/overview?id=jniebuhr_gaggimate
-[cc-by-nc-sa]: http://creativecommons.org/licenses/by-nc-sa/4.0/
-[cc-by-nc-sa-image]: https://licensebuttons.net/l/by-nc-sa/4.0/88x31.png
-[cc-by-nc-sa-shield]: https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg?style=for-the-badge
+## Credits and license
+
+GaggiMate is by [jniebuhr](https://github.com/jniebuhr) and its contributors. This port keeps the full upstream
+history. The CoffeeHat and Sunton hardware support was written for this port, with hardware facts established by
+measuring the boards and from Gaggiuino's published wiring diagram, cross-checked against how the original firmware
+sets up the hardware.
+
+Gaggiuino is a separate project. This repository contains none of its firmware or source code.
+
+Like GaggiMate, this work is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
+non-commercial use only, with attribution, and derivatives under the same license.

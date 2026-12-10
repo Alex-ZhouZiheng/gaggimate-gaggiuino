@@ -121,6 +121,24 @@ These results come from the bare controller board on USB power only: mains disco
 
 Switch mapping, the 5 V rail and the sensor's 0 bar voltage are left for on-machine debugging, because errors there are not severe. No timings were measured under load.
 
+## On-machine results (2026-12-10)
+
+The boards were installed in a Gaggia Classic Pro (230 V, 50 Hz) on the original Gaggiuino harness, running
+`controller-coffeehat-dev` and `display-sunton8048-coffeehat`. The log was read over Wi-Fi.
+
+| Check | Result |
+| --- | --- |
+| Zero cross | Qualified within a second of power-up: 99–100 edges/s, period 10.06–10.10 ms (mains about 49.6 Hz), ISR latency 2 µs, no early, ringing or lost edges, including during pump operation. |
+| Boiler | At full demand the boiler heated about 1.3 °C/s. When the setpoint fell below the water temperature the output went to 0 at once; overshoot about 2 °C. |
+| Pump | A first shot stopped after about 2.6 s at about 12 bar: readings above the old 4.75 V limit counted as a sensor fault and revoked the pump command. The limit is now 5.25 V (section 11). Afterwards the pump ran a full 15 s at 100 % against a puck, gate fired every half cycle, peak reading 4.88 V (about 13.1 bar, the OPV). |
+| Pressure zero | After venting, idle read 0.15–0.22 bar. With the valve shut, the sealed pump-to-boiler line rises with boiler temperature (4.3 → 6.5 bar before a shot, 8.4 → 11.5 bar while reheating after one). That is line pressure, not offset. |
+| Switches | Brew starts and stops a shot; steam enters and leaves steam mode. The machine has no hot-water switch; that input stayed idle. |
+| Espresso | Upstream profile "Adaptive v3": 35.8 g in 44.7 s, ended on the scale target. The 8.6 bar extraction target held at 8.2–8.9 bar for 26 s. Boiler 92.8 °C at the start, 86.0 °C lowest during the shot. |
+| Wireless maintenance | Controller update of 174 KB in about 7 s; bank swap, trial and confirmation at 60 s. A test image that faults 15 s after boot (`-DGM_OTA_CRASH_TEST`) rolled back to the previous image by itself. |
+| Faults | No controller fault or reset during the session apart from deliberate power cycles. |
+
+Not yet tested on the machine: a full steaming at 145 °C and the service build.
+
 ## Files changed
 
 Paths under `lib/GaggiMateController/src/peripherals/` are abbreviated below. This list describes the controller-fix edits on top of the existing port.
