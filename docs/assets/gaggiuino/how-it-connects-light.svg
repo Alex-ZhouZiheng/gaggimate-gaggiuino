@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="300" viewBox="0 0 860 300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="859" height="299" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+<text x="430.0" y="38.0" fill="#1f2328" font-size="18" font-weight="600" text-anchor="middle">Your Gaggiuino hardware stays as it is: only the firmware changes</text>
+<rect x="24" y="76" width="196" height="150" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+<text x="122.0" y="104.0" fill="#1f2328" font-size="14" font-weight="600" text-anchor="middle">Your machine</text>
+<text x="122.0" y="128.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">Boiler · pump · solenoid</text>
+<text x="122.0" y="147.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">Thermocouple</text>
+<text x="122.0" y="166.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">Pressure transducer</text>
+<text x="122.0" y="185.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">Brew and steam switches</text>
+<rect x="332" y="76" width="196" height="150" rx="10" fill="#f6f8fa" stroke="#257de0" stroke-width="2"/>
+<text x="430.0" y="104.0" fill="#1f2328" font-size="14" font-weight="600" text-anchor="middle">Gaggiuino PCB v3.0</text>
+<text x="430.0" y="128.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">STM32U585 Black Pill</text>
+<text x="430.0" y="147.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">GaggiMate controller</text>
+<text x="430.0" y="166.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">PID · pump phase control</text>
+<text x="430.0" y="185.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">safe-off · watchdog</text>
+<rect x="640" y="76" width="196" height="150" rx="10" fill="#f6f8fa" stroke="#257de0" stroke-width="2"/>
+<text x="738.0" y="104.0" fill="#1f2328" font-size="14" font-weight="600" text-anchor="middle">Sunton 8048S043C</text>
+<text x="738.0" y="128.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">ESP32-S3 · 4.3″ touch</text>
+<text x="738.0" y="147.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">GaggiMate display</text>
+<text x="738.0" y="166.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">profiles · shot history</text>
+<text x="738.0" y="185.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">web UI · Bluetooth scale</text>
+<line x1="226" x2="326" y1="151.0" y2="151.0" stroke="#59636e" stroke-width="1.5"/>
+<path d="M226,151.0 l8,-5 l0,10 z" fill="#59636e"/>
+<path d="M326,151.0 l-8,-5 l0,10 z" fill="#59636e"/>
+<text x="276.0" y="141.0" fill="#1f2328" font-size="12" font-weight="600" text-anchor="middle">original wiring</text>
+<text x="276.0" y="171.0" fill="#59636e" font-size="11" font-weight="400" text-anchor="middle">unchanged</text>
+<line x1="534" x2="634" y1="151.0" y2="151.0" stroke="#59636e" stroke-width="1.5"/>
+<path d="M534,151.0 l8,-5 l0,10 z" fill="#59636e"/>
+<path d="M634,151.0 l-8,-5 l0,10 z" fill="#59636e"/>
+<text x="584.0" y="141.0" fill="#1f2328" font-size="12" font-weight="600" text-anchor="middle">original cable</text>
+<text x="584.0" y="171.0" fill="#59636e" font-size="11" font-weight="400" text-anchor="middle">unchanged</text>
+<text x="738.0" y="260.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">Wi-Fi: phone or browser,</text>
+<text x="738.0" y="278.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="middle">controller log and updates</text>
+<line x1="738.0" x2="738.0" y1="230" y2="244" stroke="#59636e" stroke-width="1.5" stroke-dasharray="3 3"/>
+<rect x="40" y="248" width="14" height="14" rx="3" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="62.0" y="260.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="start">untouched</text>
+<rect x="150" y="248" width="14" height="14" rx="3" fill="#f6f8fa" stroke="#257de0" stroke-width="2"/>
+<text x="172.0" y="260.0" fill="#59636e" font-size="12" font-weight="400" text-anchor="start">reflashed over USB once, then updated over Wi-Fi</text>
+</svg>
