@@ -23,7 +23,7 @@ const String LOCAL_URL = "http://4.4.4.1/";
 #ifdef GM_GAGGIUINO_TOOLS
 // Gaggiuino port: upstream release images are for other screens and controllers, so updates come from this
 // port's own releases (assets version.txt, display-firmware.bin, board-firmware.bin).
-const String RELEASE_URL = "https://github.com/Alex-ZhouZiheng/gaggimate-gaggiuino/releases/";
+const String RELEASE_URL = "https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/releases/";
 #else
 const String RELEASE_URL = "https://github.com/jniebuhr/gaggimate/releases/";
 #endif

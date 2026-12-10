@@ -5,7 +5,7 @@ This fork ports GaggiMate to the Gaggiuino Gen3 hardware:
 - **Display:** Sunton ESP32-8048S043C, 800×480 RGB with GT911 touch, running the GaggiMate display firmware.
 - **Link:** the two talk over the J1 UART with GaggiMate's NanoPbComm framing (COBS + CRC16, 460800 8N1).
 
-Work happens on `main`, published as github.com/Alex-ZhouZiheng/gaggimate-gaggiuino (remote `origin`). Upstream GaggiMate (`jniebuhr/gaggimate`) is no longer tracked: local `master` is the upstream state the port started from. Releases: `scripts/release_gaggiuino.sh <tag>`; the screen's built-in updater reads this repository's releases.
+Work happens on `main`, published as github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate (remote `origin`). Upstream GaggiMate (`jniebuhr/gaggimate`) is no longer tracked: local `master` is the upstream state the port started from. Releases: `scripts/release_gaggiuino.sh <tag>`; the screen's built-in updater reads this repository's releases.
 
 ## Safety first
 

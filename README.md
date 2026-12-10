@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases"><img alt="Release" src="https://img.shields.io/github/v/release/Alex-ZhouZiheng/gaggimate-gaggiuino?include_prereleases&style=for-the-badge&label=release" /></a>
+  <a href="../../releases"><img alt="Release" src="https://img.shields.io/github/v/release/Alex-ZhouZiheng/gaggiuino-to-gaggimate?include_prereleases&style=for-the-badge&label=release" /></a>
   <img alt="Hardware: Gaggiuino Gen3" src="https://img.shields.io/badge/hardware-Gaggiuino%20Gen3-2f81f7?style=for-the-badge" />
   <img alt="Hardware changes: none" src="https://img.shields.io/badge/hardware%20changes-none-2da44e?style=for-the-badge" />
   <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"><img alt="License: CC BY-NC-SA 4.0" src="https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-lightgrey?style=for-the-badge" /></a>
