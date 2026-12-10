@@ -1,6 +1,6 @@
 #include "SimpleRelay.h"
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatSafety.h>
+#include <GaggiuinoSafety.h>
 #endif
 
 SimpleRelay::SimpleRelay(int pin, uint8_t onState) : state(false) {

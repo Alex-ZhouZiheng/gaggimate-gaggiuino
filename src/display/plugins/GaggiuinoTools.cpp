@@ -1,5 +1,5 @@
-#if defined(GM_COFFEEHAT_TOOLS) && GM_COFFEEHAT_TOOLS
-#include "CoffeeHatTools.h"
+#if defined(GM_GAGGIUINO_TOOLS) && GM_GAGGIUINO_TOOLS
+#include "GaggiuinoTools.h"
 
 #include <LittleFS.h>
 #include <MD5Builder.h>
@@ -9,11 +9,11 @@
 #include <esp_heap_caps.h>
 
 namespace {
-constexpr const char *LOG_TAG = "CoffeeHatTools";
+constexpr const char *LOG_TAG = "GaggiuinoTools";
 MD5Builder uploadHash; // one upload at a time
 } // namespace
 
-void CoffeeHatTools::setup(Controller *ctrl, PluginManager *pm, AsyncWebServer &server) {
+void GaggiuinoTools::setup(Controller *ctrl, PluginManager *pm, AsyncWebServer &server) {
     controller = ctrl;
     pluginManager = pm;
     logBuf = static_cast<char *>(heap_caps_malloc(LOG_CAPACITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -38,7 +38,7 @@ void CoffeeHatTools::setup(Controller *ctrl, PluginManager *pm, AsyncWebServer &
 
 // ------------------------------------------------------------------------------------------ display update
 
-void CoffeeHatTools::handleDisplayOtaBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index,
+void GaggiuinoTools::handleDisplayOtaBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index,
                                           size_t total) {
     if (index == 0) {
         // A new upload replaces one whose client went away mid-body.
@@ -63,7 +63,7 @@ void CoffeeHatTools::handleDisplayOtaBody(AsyncWebServerRequest *request, uint8_
         displayError = Update.errorString();
 }
 
-void CoffeeHatTools::handleDisplayOta(AsyncWebServerRequest *request) {
+void GaggiuinoTools::handleDisplayOta(AsyncWebServerRequest *request) {
     if (request != displayRequest) {
         request->send(409, "text/plain", "Another display update is running");
         return;
@@ -82,7 +82,7 @@ void CoffeeHatTools::handleDisplayOta(AsyncWebServerRequest *request) {
 
 // ------------------------------------------------------------------------------------------------------- log
 
-void CoffeeHatTools::appendLog(const char *line, size_t length) {
+void GaggiuinoTools::appendLog(const char *line, size_t length) {
     if (xSemaphoreTake(logLock, pdMS_TO_TICKS(20)) != pdTRUE)
         return;
     for (size_t i = 0; i <= length; i++) {
@@ -92,7 +92,7 @@ void CoffeeHatTools::appendLog(const char *line, size_t length) {
     xSemaphoreGive(logLock);
 }
 
-void CoffeeHatTools::handleLog(AsyncWebServerRequest *request) {
+void GaggiuinoTools::handleLog(AsyncWebServerRequest *request) {
     if (logBuf == nullptr) {
         request->send(503, "text/plain", "No log buffer");
         return;
@@ -120,7 +120,7 @@ void CoffeeHatTools::handleLog(AsyncWebServerRequest *request) {
 
 // ------------------------------------------------------------------------------------------------- update
 
-const char *CoffeeHatTools::stateName(OtaState state) {
+const char *GaggiuinoTools::stateName(OtaState state) {
     switch (state) {
     case OtaState::Idle: return "idle";
     case OtaState::Receiving: return "receiving";
@@ -132,7 +132,7 @@ const char *CoffeeHatTools::stateName(OtaState state) {
     return "?";
 }
 
-void CoffeeHatTools::failUpload(const String &why) {
+void GaggiuinoTools::failUpload(const String &why) {
     otaError = why;
     otaState = OtaState::Failed;
     if (uploadFile)
@@ -140,7 +140,7 @@ void CoffeeHatTools::failUpload(const String &why) {
     LittleFS.remove(IMAGE_PATH);
 }
 
-void CoffeeHatTools::handleOtaBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+void GaggiuinoTools::handleOtaBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
     if (request->method() != HTTP_POST)
         return;
     if (index == 0) {
@@ -183,7 +183,7 @@ void CoffeeHatTools::handleOtaBody(AsyncWebServerRequest *request, uint8_t *data
     }
 }
 
-void CoffeeHatTools::handleOta(AsyncWebServerRequest *request) {
+void GaggiuinoTools::handleOta(AsyncWebServerRequest *request) {
     if (request->method() == HTTP_POST) {
         if (request != uploadRequest) {
             request->send(409, "text/plain", "An update is already running");
@@ -208,7 +208,7 @@ void CoffeeHatTools::handleOta(AsyncWebServerRequest *request) {
     request->send(200, "application/json", json);
 }
 
-void CoffeeHatTools::loop() {
+void GaggiuinoTools::loop() {
     if (displayRestartPending && millis() - displayRestartAt > 1500) // let the response go out first
         ESP.restart();
     if (otaState != OtaState::Queued)
@@ -244,4 +244,4 @@ void CoffeeHatTools::loop() {
     }
 }
 
-#endif // GM_COFFEEHAT_TOOLS
+#endif // GM_GAGGIUINO_TOOLS

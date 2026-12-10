@@ -1,15 +1,15 @@
-# GaggiMate → Gaggiuino CoffeeHat port
+# GaggiMate → Gaggiuino port
 
 This fork ports GaggiMate to the Gaggiuino Gen3 hardware:
-- **Controller:** CoffeeHat PCB v3.0, STM32U585CI, running the GaggiMate controller firmware.
+- **Controller:** Gaggiuino PCB v3.0, STM32U585CI, running the GaggiMate controller firmware.
 - **Display:** Sunton ESP32-8048S043C, 800×480 RGB with GT911 touch, running the GaggiMate display firmware.
 - **Link:** the two talk over the J1 UART with GaggiMate's NanoPbComm framing (COBS + CRC16, 460800 8N1).
 
-Work happens on branch `port/gaggiuino-coffeehat`. Upstream is `jniebuhr/gaggimate`.
+Work happens on branch `port/gaggiuino`. Upstream is `jniebuhr/gaggimate`.
 
 ## Safety first
 
-The CoffeeHat switches 230 V loads: the boiler SSR on PA15, the pump triac gate on PA1 (MOC3021 random-phase opto plus a triac), and the solenoid on PC13 (AQH2213 zero-cross SSR).
+The Gaggiuino board switches 230 V loads: the boiler SSR on PA15, the pump triac gate on PA1 (MOC3021 random-phase opto plus a triac), and the solenoid on PC13 (AQH2213 zero-cross SSR).
 - Never weaken safe-off, the output interlock or the watchdog to make something work.
 - Never guess original-hardware facts (pins, polarities, chips, timings, calibration). Settle them from `~/gaggimate/research/` or by reverse-engineering the original firmware: an Orca Antigravity worker using rea, target `~/gaggimate/research/firmware/performance-pcb-pca (4).bin`. Anything still unproven gets an `// UNVERIFIED:` comment.
 - USB-serial logging is development-only. In service the board sits inside the machine with no USB host attached.
@@ -24,10 +24,10 @@ pio run -e <env>
 
 | Env | What |
 |---|---|
-| `controller-coffeehat` | U585 service build: no USB, logging off |
-| `controller-coffeehat-dev` | U585 with USB-CDC log, including once-a-second zero-cross/gate diagnostics |
+| `controller-gaggiuino` | U585 service build: no USB, logging off |
+| `controller-gaggiuino-dev` | U585 with USB-CDC log, including once-a-second zero-cross/gate diagnostics |
 | `display-sunton8048` | Sunton screen, UART0 log through the CH340C, controller link off |
-| `display-sunton8048-coffeehat` | Sunton screen with the J1 link on GPIO17/18 (the board's "UART1" connector); UART0 log through the CH340C stays on |
+| `display-sunton8048-gaggiuino` | Sunton screen with the J1 link on GPIO17/18 (the board's "UART1" connector); UART0 log through the CH340C stays on |
 | `controller`, `display-sim-8048` | Upstream ESP32 controller and the SDL simulator. Both must keep building, and ESP32 behaviour must not change |
 
 After any shared-code change, build all of these. Upload the U585 over USB DFU with STM32CubeProgrammer, address 0x08000000. The dev build is for bench work only.
@@ -36,14 +36,14 @@ After any shared-code change, build all of these. Upload the U585 over USB DFU w
 
 - `lib/Stm32EspCompat/` — STM32-only code:
   - an ESP API shim (FreeRTOS include paths, esp_log, esp_timer, Wire1 …);
-  - `CoffeeHatPins.h`, the only definition of the mains pins;
-  - `CoffeeHatSafety.*`: safe-off, `coffee::Guard` (PRIMASK), fault latch and per-actuator generations, PA15_PUPEN option byte, supervisor/IWDG, fault vectors;
-  - `CoffeeHatPsm.*`: pump gate as a TIM2_CH2 one-pulse, PA0 captured by TIM5, cadence qualification;
-  - `CoffeeHatLog.h`: lossy log queue.
-- `lib/GaggiMateController/` — shared controller code. CoffeeHat behaviour sits under `#ifdef ARDUINO_ARCH_STM32`, with the ESP32 path left as upstream.
+  - `GaggiuinoPins.h`, the only definition of the mains pins;
+  - `GaggiuinoSafety.*`: safe-off, `coffee::Guard` (PRIMASK), fault latch and per-actuator generations, PA15_PUPEN option byte, supervisor/IWDG, fault vectors;
+  - `GaggiuinoPsm.*`: pump gate as a TIM2_CH2 one-pulse, PA0 captured by TIM5, cadence qualification;
+  - `GaggiuinoLog.h`: lossy log queue.
+- `lib/GaggiMateController/` — shared controller code. Gaggiuino behaviour sits under `#ifdef ARDUINO_ARCH_STM32`, with the ESP32 path left as upstream.
 - `src/display/drivers/Sunton8048*` — the screen driver.
-- `boards/coffeehat_u585.json`, `boards/Sunton-8048S043C.json` — board definitions.
-- `docs/coffeehat-bring-up.md` — bring-up procedure and implementation decisions.
+- `boards/gaggiuino_u585.json`, `boards/Sunton-8048S043C.json` — board definitions.
+- `docs/gaggiuino-bring-up.md` — bring-up procedure and implementation decisions.
 - `~/gaggimate/research/` — **not in git** (excluded through `.git/info/exclude`; never commit it). It lives only in the main checkout, so use this absolute path from any worktree. It holds the reverse-engineering context:
   - `PROJECT_BRIEF.md`, the project overview and work packages;
   - `firmware-analysis/coffeehat-interface-verification/REPORT.md`, the original firmware's hardware interfaces with evidence addresses;
@@ -54,7 +54,7 @@ After any shared-code change, build all of these. Upload the U585 over USB DFU w
 
 ## Conventions
 
-- Keep CoffeeHat changes behind `ARDUINO_ARCH_STM32` or in CoffeeHat-specific files, so the upstream diff stays small.
+- Keep Gaggiuino changes behind `ARDUINO_ARCH_STM32` or in Gaggiuino-specific files, so the upstream diff stays small.
 - Every write to a mains output checks the fault latch and the actuator's generation inside `coffee::Guard`. Never write those pins any other way.
 - No blocking calls on control paths: no `Serial.write`, no waiting mutexes, no `delay` inside a `Guard`.
 - Delegate work to other agents through Orca workers (`orca-ide orchestration worker-start …`), not plain `codex exec`. Codex workers use `--model gpt-6.2-astra --effort medium`; Antigravity workers use `--model gemini-4-neon-medium --effort medium`.

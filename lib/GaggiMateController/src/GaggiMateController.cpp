@@ -11,10 +11,10 @@
 #include <peripherals/NtcThermistor.h>
 #include <utility>
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatLog.h>
-#include <CoffeeHatOta.h>
-#include <CoffeeHatSafety.h>
-// An updated image is kept once it has run this long with the display connected (see CoffeeHatOta.h).
+#include <GaggiuinoLog.h>
+#include <GaggiuinoOta.h>
+#include <GaggiuinoSafety.h>
+// An updated image is kept once it has run this long with the display connected (see GaggiuinoOta.h).
 constexpr unsigned long OTA_CONFIRM_AFTER_MS = 60000;
 #endif
 
@@ -543,7 +543,7 @@ void GaggiMateController::loop() {
 }
 
 #ifdef ARDUINO_ARCH_STM32
-// Development build only (controller-coffeehat-dev): lets the board be commissioned from the USB log without a
+// Development build only (controller-gaggiuino-dev): lets the board be commissioned from the USB log without a
 // display. Switch changes are logged as they are seen (the loop runs every 250 ms, so hold a switch for a second);
 // sensor readings once a second. Reads cached values only.
 void GaggiMateController::logBenchDiagnostics(unsigned long now) {
@@ -577,7 +577,7 @@ void GaggiMateController::registerBoardConfig(ControllerConfig config) { configs
 void GaggiMateController::detectBoard() {
 #ifdef ARDUINO_ARCH_STM32
     // One board per STM32 build, and its pins 11/40 are not the ESP32 detect divider: no probing.
-    _config = GAGGIUINO_COFFEEHAT_V3;
+    _config = GAGGIUINO_V3;
     ESP_LOGI(LOG_TAG, "Using Board: %s", _config.name.c_str());
 #else
     constexpr int MAX_DETECT_RETRIES = 3;
@@ -623,7 +623,7 @@ void GaggiMateController::updateDualBoilerOutputs(unsigned long now) {
 
 void GaggiMateController::detectAddon() {
 #ifdef ARDUINO_ARCH_STM32
-    // no addon header (XL9555 gear pump board) on the CoffeeHat
+    // no addon header (XL9555 gear pump board) on the Gaggiuino board
 #else
     const bool sharedAdcBus = (_config.capabilites.pressure || _config.capabilites.dualBoiler) &&
                               _config.ext3Pin == _config.pressureSda && _config.ext2Pin == _config.pressureScl;

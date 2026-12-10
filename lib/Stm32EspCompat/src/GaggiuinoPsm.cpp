@@ -1,4 +1,4 @@
-#include "CoffeeHatPsm.h"
+#include "GaggiuinoPsm.h"
 
 #if GM_PSM_DIAG
 #define DIAG(stmt) \
@@ -11,9 +11,9 @@
     } while (0)
 #endif
 
-CoffeeHatPsm *CoffeeHatPsm::instance = nullptr;
+GaggiuinoPsm *GaggiuinoPsm::instance = nullptr;
 
-void CoffeeHatPsm::begin() {
+void GaggiuinoPsm::begin() {
     {
         coffee::Guard lock;
         coffee::gateOff();
@@ -59,15 +59,15 @@ void CoffeeHatPsm::begin() {
     coffee::Guard lock;
     measuring = false;
 }
-void CoffeeHatPsm::interrupt() { instance->edge(); }
+void GaggiuinoPsm::interrupt() { instance->edge(); }
 
-void CoffeeHatPsm::stop() {
+void GaggiuinoPsm::stop() {
     coffee::Guard lock;
     duty = phase = residue = 0;
     authorized = fire = false;
     coffee::gateOff();
 }
-void CoffeeHatPsm::loseCadence(Loss reason) {
+void GaggiuinoPsm::loseCadence(Loss reason) {
     DIAG(++stats.losses; stats.lastLoss = reason);
 #if !GM_PSM_DIAG
     (void)reason;
@@ -78,19 +78,19 @@ void CoffeeHatPsm::loseCadence(Loss reason) {
     qualified = previousValid = false;
     qualifiedEdges = period = 0;
 }
-void CoffeeHatPsm::poll() {
+void GaggiuinoPsm::poll() {
     coffee::Guard lock;
     if (previousValid && TIM5->CNT - previous > (period ? period * 13 / 10 : 22000))
         loseCadence(NoEdges);
 }
-bool CoffeeHatPsm::authorize() {
+bool GaggiuinoPsm::authorize() {
     coffee::Guard lock;
     poll();
     authorized = !measuring && qualified && !coffee::faults;
     token = coffee::generation[coffee::Pump];
     return authorized;
 }
-void CoffeeHatPsm::set(unsigned value) {
+void GaggiuinoPsm::set(unsigned value) {
     coffee::Guard lock;
     if (!authorized || coffee::faults || token != coffee::generation[coffee::Pump] || value > 100) {
         stop();
@@ -103,7 +103,7 @@ void CoffeeHatPsm::set(unsigned value) {
         coffee::gateOff();
     }
 }
-void CoffeeHatPsm::edge() {
+void GaggiuinoPsm::edge() {
     const uint32_t status = TIM5->SR;
     const uint32_t now = TIM5->CCR1;
     const uint32_t latency = TIM5->CNT - now;
@@ -175,7 +175,7 @@ void CoffeeHatPsm::edge() {
     // UNVERIFIED: qualify EXTI service latency, PA0 phase and pulse width on this board with isolated loads.
 }
 
-void CoffeeHatPsm::report() {
+void GaggiuinoPsm::report() {
 #if GM_PSM_DIAG
     Stats snapshot;
     unsigned cps, div, width, currentDuty;

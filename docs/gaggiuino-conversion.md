@@ -1,6 +1,6 @@
 # Converting a Gaggiuino Gen3 machine to GaggiMate
 
-This guide moves a machine that runs Gaggiuino on the CoffeeHat v3.0 controller and the Sunton 8048S043C screen to
+This guide moves a machine that runs Gaggiuino on the Gaggiuino PCB v3.0 controller and the Sunton 8048S043C screen to
 GaggiMate firmware. The hardware and wiring stay as they are.
 
 Read the whole guide before you start. You work on a machine that switches mains voltage.
@@ -8,7 +8,7 @@ Read the whole guide before you start. You work on a machine that switches mains
 ## Status
 
 The port has run on one machine: a Gaggia Classic Pro, 230 V / 50 Hz, with the standard Gaggiuino Gen3 harness and
-the CoffeeHat's own pressure transducer and thermocouple.
+the Gaggiuino board's own pressure transducer and thermocouple.
 
 | Area | State |
 |---|---|
@@ -19,17 +19,17 @@ the CoffeeHat's own pressure transducer and thermocouple.
 | Screen ↔ controller link on the original harness | Tested |
 | Wireless log, controller and screen updates, controller rollback | Tested |
 | Steam mode held at 145 °C for a full steaming | **Not tested yet** |
-| Service build (`controller-coffeehat`, no logging) | Builds; **only the development build has run on mains** |
+| Service build (`controller-gaggiuino`, no logging) | Builds; **only the development build has run on mains** |
 | 60 Hz mains, 120 V machines, other machines | **Not tested.** 60 Hz is handled in code but has never run |
 | Output levels during cold power-up and brown-out (needs an oscilloscope) | **Not measured.** Boiler and pump outputs were measured off in reset and in DFU |
 | Pressure transducer calibration | Nominal curve, 0.5–4.5 V over 0–12 bar. Idle zero read 0.15–0.22 bar. Not compared with a gauge |
 
 Every hardware fact that has not been proven is marked `// UNVERIFIED:` in the source. The full list is in
-[coffeehat-bring-up.md](coffeehat-bring-up.md#hardware-details-awaiting-verification).
+[gaggiuino-bring-up.md](gaggiuino-bring-up.md#hardware-details-awaiting-verification).
 
 ## What you need
 
-- The machine with its working Gaggiuino Gen3 installation (CoffeeHat v3.0 with the STM32U585 Black Pill, Sunton
+- The machine with its working Gaggiuino Gen3 installation (Gaggiuino PCB v3.0 with the STM32U585 Black Pill, Sunton
   8048S043C screen).
 - A computer with USB, a USB-C cable for the Black Pill and a cable for the screen's USB port.
 - [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) (the examples use its
@@ -78,7 +78,7 @@ The file is 16 MiB.
 Still in DFU mode (BOOT0 + NRST again if you reset it):
 
 ```
-STM32_Programmer_CLI -c port=usb1 -w gaggimate-coffeehat-controller-dev.bin 0x08000000 -v
+STM32_Programmer_CLI -c port=usb1 -w gaggimate-gaggiuino-controller-dev.bin 0x08000000 -v
 ```
 
 Wait for "Download verified successfully", then tap **NRST** without BOOT0.
@@ -106,7 +106,7 @@ The release has a merged image that starts at address 0. Erase first, so nothing
 
 ```
 python -m esptool --chip esp32s3 -p COM3 -b 921600 erase-flash
-python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x0 gaggimate-coffeehat-display-sunton8048-merged.bin
+python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x0 gaggimate-gaggiuino-display-sunton8048-merged.bin
 ```
 
 If esptool cannot connect, hold the screen's **BOOT** button, tap **RST**, release BOOT and try again.
@@ -170,13 +170,13 @@ real line pressure, not a sensor fault. A short brew or opening the steam knob v
 ## 6. Wireless maintenance
 
 The screen relays the controller's log and firmware updates over Wi-Fi, so the controller can stay inside the machine.
-`scripts/coffeehat_tools.py` drives it (Python 3, no extra packages). Replace `192.168.1.50` with your screen's
+`scripts/gaggiuino_tools.py` drives it (Python 3, no extra packages). Replace `192.168.1.50` with your screen's
 address.
 
 ```
-python scripts/coffeehat_tools.py 192.168.1.50 log --minutes 10 --out controller.log   # controller log (dev build only)
-python scripts/coffeehat_tools.py 192.168.1.50 ota-controller gaggimate-coffeehat-controller-dev.bin
-python scripts/coffeehat_tools.py 192.168.1.50 ota-display    gaggimate-coffeehat-display-sunton8048-app.bin
+python scripts/gaggiuino_tools.py 192.168.1.50 log --minutes 10 --out controller.log   # controller log (dev build only)
+python scripts/gaggiuino_tools.py 192.168.1.50 ota-controller gaggimate-gaggiuino-controller-dev.bin
+python scripts/gaggiuino_tools.py 192.168.1.50 ota-display    gaggimate-gaggiuino-display-sunton8048-app.bin
 ```
 
 A controller update cuts all outputs, writes the inactive flash bank, checks it and switches banks. The new image runs

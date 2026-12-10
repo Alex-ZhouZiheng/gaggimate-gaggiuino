@@ -2,7 +2,7 @@
 
 #include "HardwareScale.h"
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatSafety.h>
+#include <GaggiuinoSafety.h>
 #endif
 #include <Arduino.h>
 #include <algorithm>

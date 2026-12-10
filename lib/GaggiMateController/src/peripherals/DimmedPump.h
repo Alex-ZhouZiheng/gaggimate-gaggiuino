@@ -1,7 +1,7 @@
 #ifndef DIMMEDPUMP_H
 #define DIMMEDPUMP_H
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatPsm.h>
+#include <GaggiuinoPsm.h>
 #else
 #include "PSM.h"
 #endif
@@ -50,7 +50,7 @@ class DimmedPump : public Pump {
     uint8_t _ssr_pin;
     uint8_t _sense_pin;
 #ifdef ARDUINO_ARCH_STM32
-    CoffeeHatPsm _psm;
+    GaggiuinoPsm _psm;
     float reportedVolume = 0, reportedPuckFlow = 0, reportedResistance = 0;
     int modelValve = 0;
     struct Demand {

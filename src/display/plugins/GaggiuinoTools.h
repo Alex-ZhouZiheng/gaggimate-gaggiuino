@@ -1,14 +1,14 @@
-#ifndef COFFEEHATTOOLS_H
-#define COFFEEHATTOOLS_H
+#ifndef GAGGIUINOTOOLS_H
+#define GAGGIUINOTOOLS_H
 
-// CoffeeHat (STM32 controller on the UART link) maintenance over Wi-Fi, so the controller never needs a USB cable:
+// Gaggiuino (STM32 controller on the UART link) maintenance over Wi-Fi, so the controller never needs a USB cable:
 //   GET  /api/controller-log?from=N  controller log lines forwarded over the link (development controller build).
 //                                    Returns the text from byte N on; X-Log-Next is the N for the next call.
 //   POST /api/controller-ota         raw controller firmware.bin as the request body; streamed to the controller
 //   GET  /api/controller-ota         {"state","sent","total","error"}
 //   POST /api/display-ota            raw display firmware.bin as the request body; written to the other app slot,
 //                                    then the display restarts into it
-// Built only with GM_COFFEEHAT_TOOLS (env:display-sunton8048-coffeehat).
+// Built only with GM_GAGGIUINO_TOOLS (env:display-sunton8048-gaggiuino).
 
 #include <Arduino.h>
 #include <ESPAsyncWebServer.h>
@@ -19,7 +19,7 @@
 class Controller;
 class PluginManager;
 
-class CoffeeHatTools {
+class GaggiuinoTools {
   public:
     void setup(Controller *controller, PluginManager *pluginManager, AsyncWebServer &server);
     void loop(); // runs a queued controller update; blocks until it ends
@@ -60,4 +60,4 @@ class CoffeeHatTools {
     void handleDisplayOta(AsyncWebServerRequest *request);
 };
 
-#endif // COFFEEHATTOOLS_H
+#endif // GAGGIUINOTOOLS_H

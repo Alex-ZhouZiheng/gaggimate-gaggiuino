@@ -4,8 +4,8 @@
 #include "Driver.h"
 #include <display/drivers/Sunton8048/Sunton8048Panel.h>
 
-// Wired CoffeeHat link on GPIO17/18 (Serial1); see sunton8048::PIN_UART_TX/RX.
-// Off in env:display-sunton8048, on in env:display-sunton8048-coffeehat.
+// Wired Gaggiuino link on GPIO17/18 (Serial1); see sunton8048::PIN_UART_TX/RX.
+// Off in env:display-sunton8048, on in env:display-sunton8048-gaggiuino.
 #ifndef SUNTON8048_CONTROLLER_UART
 #define SUNTON8048_CONTROLLER_UART 0
 #endif

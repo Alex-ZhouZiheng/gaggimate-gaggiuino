@@ -307,12 +307,12 @@ const ControllerConfig GM_MAX_REV10 = {.name = "GaggiMate Max Rev 1.x",
 #ifdef ARDUINO_ARCH_STM32
 #include <Arduino.h> // pin names (PA0 ...)
 
-// Gaggiuino CoffeeHat PCB v3.0 (STM32U585CI). Pins are STM32duino Arduino pin names; the map comes from the
+// Gaggiuino PCB v3.0 (STM32U585CI). Pins are STM32duino Arduino pin names; the map comes from the
 // reverse-engineered original firmware (PROJECT_BRIEF.md section 4.2) and still needs checking on the board.
 // 0 is a real pin here (D0 = PA0, the zero-cross input), so anything absent is GM_PIN_NONE, never 0.
 constexpr uint8_t GM_PIN_NONE = 0xFF;
-#include <CoffeeHatPins.h>
-const ControllerConfig GAGGIUINO_COFFEEHAT_V3 = {.name = "Gaggiuino CoffeeHat v3",
+#include <GaggiuinoPins.h>
+const ControllerConfig GAGGIUINO_V3 = {.name = "Gaggiuino v3",
                                                  .autodetectValue = 0xFFFF, // no divider; selected at build time
                                                  .heaterPin = coffee::boilerPin,         // J9 SSR, high = on
                                                  .altPin = GM_PIN_NONE,

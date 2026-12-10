@@ -1,5 +1,5 @@
-#include "CoffeeHatOta.h"
-#include "CoffeeHatSafety.h"
+#include "GaggiuinoOta.h"
+#include "GaggiuinoSafety.h"
 #include "Update.h"
 #include <Arduino.h>
 #include <cstring>

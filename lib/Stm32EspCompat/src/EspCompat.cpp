@@ -1,6 +1,6 @@
-#include "CoffeeHatSafety.h"
+#include "GaggiuinoSafety.h"
 #include "EspWire.h"
-#include "CoffeeHatOta.h"
+#include "GaggiuinoOta.h"
 #include "Update.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -10,7 +10,7 @@
 #include <malloc.h>
 #include <new>
 #if GM_LOG_LEVEL > 0
-#include "CoffeeHatBenchDiag.h"
+#include "GaggiuinoBenchDiag.h"
 #include "usbd_cdc.h"
 #include "usbd_cdc_if.h"
 #include <cstring>

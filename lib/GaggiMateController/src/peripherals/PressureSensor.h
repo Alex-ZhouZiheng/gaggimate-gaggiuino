@@ -7,7 +7,7 @@
 #include <Arduino.h>
 
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatSafety.h>
+#include <GaggiuinoSafety.h>
 constexpr float DEFAULT_SENSOR_BAR = 12.0f;
 #else
 constexpr float DEFAULT_SENSOR_BAR = 16.0f;

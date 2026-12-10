@@ -22,7 +22,7 @@
   "frameworks": [
     "arduino"
   ],
-  "name": "Gaggiuino CoffeeHat PCB v3.0 (STM32U585CI)",
+  "name": "Gaggiuino PCB v3.0 (STM32U585CI)",
   "upload": {
     "maximum_ram_size": 786432,
     "maximum_size": 2097152,

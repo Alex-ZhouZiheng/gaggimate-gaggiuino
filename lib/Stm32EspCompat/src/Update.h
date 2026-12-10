@@ -1,5 +1,5 @@
 // ESP32 Update API on the U585, used by UartOtaReceiver: the image goes into the inactive flash bank and is checked
-// (MD5 over the programmed flash, vector table) before CoffeeHatOta.h swaps the banks.
+// (MD5 over the programmed flash, vector table) before GaggiuinoOta.h swaps the banks.
 #pragma once
 #include <Arduino.h>
 

@@ -5,8 +5,8 @@
 GaggiMateController controller(BUILD_GIT_VERSION);
 
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatOta.h>
-#include <CoffeeHatSafety.h>
+#include <GaggiuinoOta.h>
+#include <GaggiuinoSafety.h>
 #include <IWatchdog.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>

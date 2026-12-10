@@ -1,9 +1,9 @@
-#include "CoffeeHatSafety.h"
-#include "CoffeeHatOta.h"
+#include "GaggiuinoSafety.h"
+#include "GaggiuinoOta.h"
 #include <IWatchdog.h>
 #if GM_LOG_LEVEL > 0
-#include "CoffeeHatBenchDiag.h"
-#include "CoffeeHatLog.h"
+#include "GaggiuinoBenchDiag.h"
+#include "GaggiuinoLog.h"
 #endif
 
 namespace coffee {
@@ -73,7 +73,7 @@ constexpr uint32_t optionMagic = 0x43484f42;
 bool configureOptions(uint32_t flags) {
     const uint32_t before = FLASH->OPTR;
     if ((flags & RCC_CSR_OBLRSTF) && !(before & FLASH_OPTR_PA15_PUPEN) && ota::expectedOptionReload(before))
-        return true; // our own bank swap (CoffeeHatOta.h)
+        return true; // our own bank swap (GaggiuinoOta.h)
     if (flags & RCC_CSR_OBLRSTF) {
         if (receipt.magic != optionMagic || receipt.expected != before || receipt.complement != ~before ||
             (before & FLASH_OPTR_PA15_PUPEN))

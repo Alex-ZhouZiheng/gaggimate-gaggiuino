@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <SPI.h>
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatSafety.h>
+#include <GaggiuinoSafety.h>
 #endif
 #include <freertos/FreeRTOS.h>
 

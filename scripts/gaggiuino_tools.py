@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""CoffeeHat maintenance over Wi-Fi, through the Sunton display (env:display-sunton8048-coffeehat).
+"""Gaggiuino maintenance over Wi-Fi, through the Sunton display (env:display-sunton8048-gaggiuino).
 
-  coffeehat_tools.py HOST log [--out FILE] [--minutes N]   follow the controller log (development controller build)
-  coffeehat_tools.py HOST ota-controller FIRMWARE.bin      flash the controller over the display link
-  coffeehat_tools.py HOST ota-display FIRMWARE.bin         flash the display itself
+  gaggiuino_tools.py HOST log [--out FILE] [--minutes N]   follow the controller log (development controller build)
+  gaggiuino_tools.py HOST ota-controller FIRMWARE.bin      flash the controller over the display link
+  gaggiuino_tools.py HOST ota-display FIRMWARE.bin         flash the display itself
 
 Standard library only.
 """

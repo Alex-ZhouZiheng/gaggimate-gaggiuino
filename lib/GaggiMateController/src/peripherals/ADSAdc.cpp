@@ -1,7 +1,7 @@
 #include "ADSAdc.h"
 #include "Wire.h"
 #ifdef ARDUINO_ARCH_STM32
-#include <CoffeeHatSafety.h>
+#include <GaggiuinoSafety.h>
 #endif
 
 ADSAdc::ADSAdc(uint8_t sda_pin, uint8_t scl_pin, AdcRates rates, SemaphoreHandle_t sharedBusMutex)

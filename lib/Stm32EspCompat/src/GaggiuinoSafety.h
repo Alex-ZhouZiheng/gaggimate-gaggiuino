@@ -1,5 +1,5 @@
 #pragma once
-#include "CoffeeHatPins.h"
+#include "GaggiuinoPins.h"
 
 namespace coffee {
 // Single-core exclusion also covers the priority-4 zero-cross ISR.

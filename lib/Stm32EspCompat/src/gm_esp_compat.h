@@ -26,7 +26,7 @@ void gm_log_printf(char level, const char *tag, const char *fmt, ...) __attribut
 #endif
 
 #if GM_LOG_LEVEL > 0 && defined(__cplusplus)
-#include "CoffeeHatLog.h"
+#include "GaggiuinoLog.h"
 #define GM_EMIT_LOG coffee::log::write
 #else
 #define GM_EMIT_LOG gm_log_printf

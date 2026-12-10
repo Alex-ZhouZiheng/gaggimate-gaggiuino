@@ -1,14 +1,14 @@
 #pragma once
-#include "CoffeeHatSafety.h"
+#include "GaggiuinoSafety.h"
 
-// Zero-cross and gate diagnostics exist only in builds that log (controller-coffeehat-dev).
+// Zero-cross and gate diagnostics exist only in builds that log (controller-gaggiuino-dev).
 #if GM_LOG_LEVEL > 0
 #define GM_PSM_DIAG 1
 #else
 #define GM_PSM_DIAG 0
 #endif
 
-class CoffeeHatPsm {
+class GaggiuinoPsm {
   public:
     void begin();
     // Only the command receiver may authorize a new demand.
@@ -23,7 +23,7 @@ class CoffeeHatPsm {
     enum Loss : uint8_t { NoLoss, NoCapture, Overcapture, LateIsr, OffNominal, NoEdges, LateFire };
     void edge();
     void loseCadence(Loss reason);
-    static CoffeeHatPsm *instance;
+    static GaggiuinoPsm *instance;
     static void interrupt();
     uint32_t previous = 0, period = 0, qualifiedEdges = 0, token = 0;
     unsigned duty = 0, residue = 0, divider = 1, phase = 0;

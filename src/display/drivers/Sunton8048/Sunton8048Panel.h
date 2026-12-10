@@ -2,7 +2,7 @@
 
 // Sunton ESP32-8048S043C: 4.3" 800x480 RGB565 panel (ST7262-class, no SPI init
 // sequence needed), GT911 capacitive touch on I2C, backlight PWM on GPIO2.
-// Used as the Gaggiuino Gen3 screen; wired to the CoffeeHat J1 UART on 43/44.
+// Used as the Gaggiuino Gen3 screen; wired to the Gaggiuino J1 UART on GPIO17/18.
 
 #include <Arduino.h>
 
@@ -46,7 +46,7 @@ constexpr int PIN_TOUCH_SCL = 20;
 constexpr int PIN_TOUCH_RST = 38;
 constexpr int PIN_TOUCH_INT = -1; // not routed on this board; touch is polled
 
-// Wired controller link (CoffeeHat J1) on the board's "UART1" 4-pin connector (IO17 IO18 IO19 IO20), per the
+// Wired controller link (Gaggiuino J1) on the board's "UART1" 4-pin connector (IO17 IO18 IO19 IO20), per the
 // official Gaggiuino PCB v3 wiring diagram: J1 RX <- IO17, J1 TX -> IO18. The 1.25 mm UART0 connector carries
 // only 5 V and GND to the controller, so UART0 and the CH340C stay free for the serial log.
 constexpr uint8_t PIN_UART_TX = 17;

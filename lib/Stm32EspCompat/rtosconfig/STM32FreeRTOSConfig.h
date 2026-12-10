@@ -1,5 +1,5 @@
 /*
- * GaggiMate CoffeeHat controller: STM32FreeRTOS's FreeRTOSConfig_Default.h (10.3.3) with these changes
+ * GaggiMate Gaggiuino controller: STM32FreeRTOS's FreeRTOSConfig_Default.h (10.3.3) with these changes
  *  - configMINIMAL_STACK_SIZE 256 words: the controller sizes its tasks as multiples of it and logs with printf
  *  - stack overflow check (2) and malloc-failed hook on; both hooks (Stm32EspCompat) drive the mains outputs low
  *    and reset
