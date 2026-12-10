@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How to use GaggiMate
+    url: https://gaggimate.eu/
+    about: Profiles, the web interface, scales and settings are GaggiMate features, documented there.
+  - name: Conversion guide
+    url: https://github.com/Alex-ZhouZiheng/gaggimate-gaggiuino/blob/main/docs/gaggiuino-conversion.md
+    about: Backing up Gaggiuino, flashing, first run and known issues.

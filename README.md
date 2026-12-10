@@ -56,6 +56,21 @@ The first espresso on a converted Gaggia Classic Pro, recorded by the screen. It
 profile engine, pump phase control locked to the mains zero crossing, and the original Gaggiuino pressure transducer.
 The data is in [first-shot.csv](docs/assets/gaggiuino/first-shot.csv).
 
+## Compatibility
+
+| Part | Supported |
+|---|---|
+| Controller | Gaggiuino PCB v3.0 with the plug-in STM32U585 board (Black Pill) |
+| Screen | **Any ESP32-8048S043C should work**: the 4.3" 800×480 Sunton board with capacitive (GT911) touch, whether it came with your Gaggiuino kit or was bought separately. Tested on one unit. The resistive variant (8048S043R) and other sizes are not supported. |
+| Harness, sensors | As in Gaggiuino's Gen3 wiring diagram, unchanged |
+
+### Tested machines
+
+| Machine | Mains | State | Report |
+|---|---|---|---|
+| Gaggia Classic Pro | 230 V / 50 Hz | Heating, pump, pressure profiles, switches and espresso work. Steam and the service build not yet tested | [bring-up notes](docs/gaggiuino-bring-up.md#on-machine-results-2026-12-10) |
+| **Your machine?** | | Every other machine Gaggiuino Gen3 runs on is untested | [Send a machine report](../../issues/new?template=machine_report.yml) |
+
 ## What you get
 
 All of GaggiMate on your existing hardware:
@@ -80,6 +95,12 @@ Tested on mains so far:
 > machine's thermostat and thermal fuse in place and don't leave it unattended while you commission it. Read
 > [what is and isn't verified](docs/gaggiuino-conversion.md#status) and the
 > [known issues](docs/gaggiuino-conversion.md#known-issues) first. You use it at your own risk.
+
+## Contributing
+
+This port has been tested on one machine, so **reports from other machines are the most useful contribution**, along
+with bug reports with logs and code. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a machine or a bug, how
+to build and test, and the safety rules for code that switches mains.
 
 ## Building
 
@@ -106,6 +127,7 @@ embeds an empty placeholder.
 - [docs/gaggiuino-conversion.md](docs/gaggiuino-conversion.md): the conversion guide.
 - [docs/gaggiuino-bring-up.md](docs/gaggiuino-bring-up.md): how the Gaggiuino board support works (safe-off,
   watchdog, zero-cross and pump gate, pressure input, dual-bank updates) and the bench and on-machine results.
+- [CONTRIBUTING.md](CONTRIBUTING.md): machine reports, bug reports, building and the safety rules for code.
 - [README.upstream.md](README.upstream.md): the upstream GaggiMate README.
 
 ## Credits and license

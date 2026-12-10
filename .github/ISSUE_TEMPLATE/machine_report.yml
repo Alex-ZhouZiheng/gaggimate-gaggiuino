@@ -1,0 +1,70 @@
+name: Machine report
+description: Report how the port runs on your machine, fully or partly tested
+title: "[Machine] Make Model, voltage / frequency"
+labels: [machine report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Follow the steps in [docs/gaggiuino-conversion.md](https://github.com/Alex-ZhouZiheng/gaggimate-gaggiuino/blob/main/docs/gaggiuino-conversion.md) and report what you got to; a bench check without mains helps too.
+        Remove Wi-Fi names, IP addresses and other personal details from logs before you attach them.
+  - type: input
+    id: machine
+    attributes:
+      label: Machine make and model
+      placeholder: "Gaggia Classic (2009), Rancilio Silvia V6, …"
+    validations:
+      required: true
+  - type: dropdown
+    id: mains
+    attributes:
+      label: Mains
+      options:
+        - 220–240 V / 50 Hz
+        - 220–240 V / 60 Hz
+        - 100–127 V / 60 Hz
+        - 100–127 V / 50 Hz
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Gaggiuino hardware
+      description: PCB revision, controller board, screen model (for example ESP32-8048S043C, capacitive), anything that differs from Gaggiuino's wiring diagram, and machine modifications (OPV, pump, dimmer, extra switches).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      placeholder: v1.10.0-gaggiuino.2
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: What works
+      description: Tick what you tested and saw working. Leave untested items empty.
+      options:
+        - label: "Bench, no mains: screen and controller connect, thermocouple reads room temperature"
+        - label: "Zero cross qualified on mains (log: qualified=1, cps about 100 at 50 Hz or 120 at 60 Hz)"
+        - label: Boiler heats and settles at the target temperature
+        - label: Pump runs and stops on command (no portafilter)
+        - label: Pressure reads near 0 bar at idle after venting, and follows a pressure profile
+        - label: Brew switch starts and stops a shot
+        - label: Steam switch enters steam mode
+        - label: Steam holds its temperature through a full steaming
+        - label: A full espresso shot
+        - label: Service build (controller-gaggiuino) runs
+  - type: textarea
+    id: results
+    attributes:
+      label: Results and problems
+      description: What you saw, numbers you measured, anything that differed from the guide.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Attach the controller log (development build) and, for a shot, its shot record.

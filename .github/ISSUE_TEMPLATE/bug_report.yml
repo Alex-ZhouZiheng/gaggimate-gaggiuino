@@ -1,100 +1,66 @@
-name: Bug Report
-description: Report an issue or unexpected behavior in GaggiMate
-title: "[Bug] Short description of the issue"
+name: Bug report
+description: Something on a converted machine doesn't work as expected
+title: "[Bug] "
 labels: [bug]
-assignees: []
-
 body:
   - type: markdown
     attributes:
       value: |
-        ## 🐛 Bug Report
-        Please fill in the details below to help us investigate the issue.
-
-  - type: input
-    id: bug_summary
+        If an output switched on when it shouldn't have, didn't switch off, or the boiler overheated: **unplug the machine first**, then tick the safety box below.
+        Remove Wi-Fi names, IP addresses and other personal details from logs before you paste them.
+  - type: checkboxes
+    id: safety
     attributes:
-      label: "Brief summary of the bug"
-      description: "Describe the issue in a few words."
-      placeholder: "Machine stops responding after startup"
-    validations:
-      required: true
-
-  - type: textarea
-    id: description
-    attributes:
-      label: "Describe the issue in greater detail"
-      description: "Provide a detailed explanation of the problem as you experience it."
-      placeholder: "After turning on the machine, it remains unresponsive instead of heating up..."
-    validations:
-      required: true
-
-  - type: dropdown
-    id: reproducibility
-    attributes:
-      label: "Are you able to reproduce the issue?"
-      description: "To know if this was just some wierd one-off, we need to know if you are able to reproduce the same issue agai non your machine."
+      label: Safety
       options:
-        - "Yes"
-        - "No"
+        - label: "This affects mains safety (an output, heating or the pump behaved dangerously)"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
     validations:
       required: true
-
   - type: textarea
-    id: steps_to_reproduce
+    id: steps
     attributes:
-      label: "Steps to reproduce"
-      description: "List the steps needed to trigger the issue."
+      label: Steps to reproduce
       placeholder: |
-        1. Power on the machine
-        2. Press the start button
-        3. Observe that nothing happens
-    validations:
-      required: true
-
-  - type: textarea
-    id: expected_behavior
+        1. Select profile …
+        2. Start a brew from …
+        3. …
+  - type: input
+    id: version
     attributes:
-      label: "Expected behavior"
-      description: "Describe what should happen instead."
-      placeholder: "The machine should begin heating and allow me to pull a shot."
+      label: Firmware version
+      description: Shown in the web interface, for example v1.10.0-gaggiuino.2.
     validations:
       required: true
-
   - type: dropdown
-    id: worked_before
+    id: build
     attributes:
-      label: "Has this function/fetaure worked before with your GaggiMate?"
-      description: "Select whether this feature has worked before with your GaggiMate setup. This helps us determine if it's a new issue or a regression."
+      label: Controller build
       options:
-        - "Yes"
-        - "No"
+        - Development (controller-gaggiuino-dev)
+        - Service (controller-gaggiuino)
+        - Not sure
     validations:
       required: true
-
-  - type: textarea
-    id: logs
+  - type: input
+    id: machine
     attributes:
-      label: "Relevant logs or error messages"
-      description: "Paste any logs, error messages, or screenshots related to the issue."
-      render: shell
-
-  - type: textarea
-    id: firmware_version
-    attributes:
-      label: "Firmware version"
-      description: "Please see firmware version of controller and display on the 'System & Updates' page and provide theses here."
+      label: Machine and mains
+      placeholder: "Gaggia Classic Pro, 230 V / 50 Hz"
     validations:
       required: true
-
   - type: textarea
-    id: machine_info
+    id: log
     attributes:
-      label: "What machine are you experiencing this issue on?"
-      description: "What espresso machine do you use GaggiMate on?"
-
+      label: Controller log
+      description: "With the development build: `python scripts/gaggiuino_tools.py <screen-ip> log --minutes 5 --out controller.log`. Paste the part around the problem, or attach the file."
+      render: text
   - type: textarea
-    id: additional_info
+    id: extra
     attributes:
-      label: "Additional context"
-      description: "Any extra information that might help us diagnose the issue."
+      label: Anything else
+      description: Screenshots, shot records, recent changes to the machine.
