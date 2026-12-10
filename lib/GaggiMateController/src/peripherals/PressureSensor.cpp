@@ -27,11 +27,17 @@ void PressureSensor::onReading(int reading) {
     portENTER_CRITICAL(&_mux);
     _lastCounts = reading;
     // A healthy 0.5..4.5 V transducer reads a little below 0.5 V at 0 bar, so readings between the fault limits
-    // and the span ends are clamped to 0 bar / full scale. Only readings far outside the span (open or shorted
-    // sensor) are faults.
+    // and the span ends are clamped to 0 bar / full scale. Only readings outside what the sensor can produce
+    // are faults.
+    // Low side: an open or grounded signal reads near 0 V, which looks like 0 bar and would let a pressure
+    // loop drive the pump flat out, so it must fault.
+    // High side: the transducer is fed from 5 V. Above the span it is over-range, not broken: on the bench
+    // (2026-12-10) a puck at 100 % pump pushed it past 4.75 V at about 12.3 bar and the old
+    // 4.75 V limit cut the pump mid-shot. A signal stuck high reads as full scale, which makes every
+    // pressure or flow loop back the pump off, so only a level above the 5 V supply is treated as a fault.
     // UNVERIFIED: measure the installed transducer's 0 bar voltage and span; adjust the fault limits if needed.
     constexpr int faultBelow = static_cast<int>(0.25f / ADC_STEP); // 83 counts
-    constexpr int faultAbove = static_cast<int>(4.75f / ADC_STEP); // 1583 counts
+    constexpr int faultAbove = static_cast<int>(5.25f / ADC_STEP); // 1750 counts
     if (reading < faultBelow || reading > faultAbove) {
         coffee::pressureSample(false);
         _sum = 0;
