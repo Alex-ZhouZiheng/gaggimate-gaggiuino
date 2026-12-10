@@ -1,7 +1,7 @@
 <h1 align="center">GaggiMate for Gaggiuino Gen3</h1>
 
 <p align="center">
-  <b>Already built a Gaggiuino Gen3 machine? Run GaggiMate on it.</b><br />
+  <b>Alredy built a Gaggiuino Gen3 machine? Run GaggiMate on it.</b><br />
   No new parts. No rewiring. Back up, flash two boards, brew.
 </p>
 
@@ -20,7 +20,7 @@
 </p>
 
 This is an unofficial port of [GaggiMate](https://github.com/jniebuhr/gaggimate) to the electronics of a Gaggiuino Gen3
-build: the **Gaggiuino PCB v3.0** controller with its STM32U585 board and the **Sunton ESP32-8048S043C** 4.3" touch
+build: the **Gaggiuino PCB v3.0** controller with its STM32U585 board and the **ESP32-8048S043C** 4.3" touch
 screen. **Everything you already installed stays exactly where it is**: the boards, the harness, the sensors and the
 machine's wiring. You replace the firmware on the two boards, and that's the whole conversion.
 
