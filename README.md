@@ -1,7 +1,7 @@
 <h1 align="center">GaggiMate for Gaggiuino Gen3</h1>
 
 <p align="center">
-  <b>Alredy built a Gaggiuino Gen3 machine? Run GaggiMate on it.</b><br />
+  <b>Already built a Gaggiuino Gen3 machine? Run GaggiMate on it.</b><br />
   No new parts. No rewiring. Back up, flash two boards, brew.
 </p>
 
