@@ -1,0 +1,272 @@
+# Each Monday, try merging the latest stable upstream release into a branch for review.
+# Dispatch can override upstream_repo and upstream_ref (tag, branch or SHA). dry_run only reports.
+# Merges keep main's workflows. Up-to-date stops. Clean and existing branches build for review.
+# Conflicts or a workflow-permission push refusal open a manual-merge issue.
+# To skip a release, close its PR and keep the branch, or close its issue and push origin/main
+# as sync/upstream-<label> to mark it as intentionally empty.
+# GitHub pauses scheduled workflows in public repositories after 60 days without activity.
+# PR creation requires Settings > Actions > General >
+# Workflow permissions > Allow GitHub Actions to create and approve pull requests.
+name: Sync upstream GaggiMate
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      upstream_repo:
+        description: Upstream GitHub owner/repository
+        type: string
+        default: jniebuhr/gaggimate
+      upstream_ref:
+        description: Upstream tag, branch or SHA (empty uses the latest stable release)
+        type: string
+      dry_run:
+        description: Report the outcome without publishing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      outcome: ${{ steps.merge.outputs.outcome }}
+      label: ${{ steps.merge.outputs.label }}
+      branch: ${{ steps.merge.outputs.branch }}
+      sha: ${{ steps.merge.outputs.upstream_sha }}
+      upstream_ref: ${{ steps.resolve.outputs.ref }}
+      open_pr: ${{ steps.publish.outputs.open_pr }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM_REPO: ${{ inputs.upstream_repo || 'jniebuhr/gaggimate' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Resolve upstream
+        id: resolve
+        env:
+          REQUESTED_REF: ${{ inputs.upstream_ref }}
+        run: |
+          [[ $UPSTREAM_REPO =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]
+          ref=$REQUESTED_REF
+          if [[ -z $ref ]]; then
+            ref=$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)
+          fi
+          git check-ref-format "refs/upstream/$ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          {
+            echo "UPSTREAM_REF=$ref"
+            echo "UPSTREAM_URL=https://github.com/$UPSTREAM_REPO.git"
+            echo "OUT_DIR=$RUNNER_TEMP/upstream-sync"
+          } >> "$GITHUB_ENV"
+
+      - name: Inspect upstream and probe new merges
+        id: merge
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          scripts/upstream_sync.sh
+          for key in outcome label branch upstream_sha; do
+            echo "$key=$(cat "$OUT_DIR/$key")" >> "$GITHUB_OUTPUT"
+          done
+          echo "Upstream $UPSTREAM_REF at $(cat "$OUT_DIR/upstream_sha"): $(cat "$OUT_DIR/outcome")"
+          cat "$OUT_DIR/conflicts.txt" "$OUT_DIR/workflows.txt"
+
+      - name: Check existing work or push the merge
+        id: decide
+        if: steps.merge.outputs.outcome != 'up-to-date' && !inputs.dry_run
+        env:
+          BRANCH: ${{ steps.merge.outputs.branch }}
+          LABEL: ${{ steps.merge.outputs.label }}
+          OUTCOME: ${{ steps.merge.outputs.outcome }}
+        run: |
+          case $OUTCOME in
+            existing-branch)
+              prs=$(gh pr list --head "$BRANCH" --state all --json number,isCrossRepository \
+                --jq '.[] | select(.isCrossRepository == false) | .number')
+              if [[ -n $prs ]]; then
+                echo "A PR already exists for $BRANCH. Skipping."
+                exit 0
+              fi
+              if git merge-base --is-ancestor "refs/remotes/origin/$BRANCH" origin/main; then
+                echo "$BRANCH is a skip marker with no commits ahead of main."
+                exit 0
+              fi
+              echo 'action=pr' >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            clean)
+              if git push origin "refs/heads/$BRANCH:refs/heads/$BRANCH" 2>"$OUT_DIR/push.err"; then
+                echo 'action=pr' >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              cat "$OUT_DIR/push.err" >&2
+              # A ref name can contain "workflow" even on an unrelated push failure.
+              grep -Eiq 'refusing to allow .* (create|update|delete) .*workflow|without .?workflows.? permission' "$OUT_DIR/push.err" || exit 1
+              ;;
+          esac
+          title="Upstream GaggiMate $LABEL needs a manual merge"
+          issues=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" |
+            jq -r --arg title "$title" '.[] | select(.pull_request == null and .title == $title) | .number')
+          if [[ -n $issues ]]; then
+            echo "Skipping existing issue #$issues"
+            exit 0
+          fi
+          echo 'action=issue' >> "$GITHUB_OUTPUT"
+
+      - name: Prepare PR or open a manual-merge issue
+        id: publish
+        if: steps.decide.outputs.action != ''
+        env:
+          ACTION: ${{ steps.decide.outputs.action }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+          LABEL: ${{ steps.merge.outputs.label }}
+          OUTCOME: ${{ steps.merge.outputs.outcome }}
+        run: |
+          labels=$(gh api --paginate "repos/$GITHUB_REPOSITORY/labels?per_page=100" --jq '.[].name')
+          if ! grep -Fxqi upstream-sync <<< "$labels"; then
+            gh label create upstream-sync --color BFDADC --description 'Upstream GaggiMate merges'
+          fi
+          if [[ $ACTION == pr ]]; then
+            echo "open_pr=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "Outcome: $OUTCOME"
+            echo
+            printf 'Upstream range: %s..%s\n' "$(cat "$OUT_DIR/merge_base")" "$(cat "$OUT_DIR/upstream_sha")"
+            echo
+            cat "$OUT_DIR/commits.md"
+            echo
+            if [[ -s $OUT_DIR/workflows.txt ]]; then
+              echo '### Upstream workflow changes not taken'
+              echo '```text'
+              cat "$OUT_DIR/workflows.txt"
+              echo '```'
+              echo
+            fi
+            if [[ -s $OUT_DIR/conflicts.txt ]]; then
+              echo '### Conflicted files'
+              echo '```text'
+              cat "$OUT_DIR/conflicts.txt"
+              echo '```'
+            else
+              echo 'The merge is clean and keeps the workflows from main. GitHub refused the token push because upstream commits in the range touch workflow files.'
+            fi
+            echo
+            echo '### Complete the sync locally'
+            echo '```bash'
+            echo 'git fetch origin'
+            echo 'git switch main && git pull --ff-only'
+            printf 'UPSTREAM_REF=%q UPSTREAM_URL=%q scripts/upstream_sync.sh\n' "$UPSTREAM_REF" "$UPSTREAM_URL"
+            if [[ $OUTCOME == conflict ]]; then
+              echo '# The script aborted the conflict. Restart the same merge for resolution.'
+              printf 'git switch -c %q origin/main\n' "$BRANCH"
+              printf 'git merge --no-ff --no-commit %q\n' "$(cat "$OUT_DIR/upstream_sha")"
+              echo 'git rm -r --force --ignore-unmatch -- .github/workflows/'
+              echo 'git restore --source=origin/main --staged --worktree -- .github/workflows/'
+              echo '```'
+              echo
+              echo 'Resolve the remaining conflicted files listed above. After reviewing the resolutions, stage them and complete the merge.'
+              echo
+              echo '```bash'
+              echo 'git add -A'
+              printf 'git diff --cached --quiet origin/main -- .github/workflows/ && git commit -m %q && git push origin %q\n' "Merge upstream GaggiMate $LABEL" "$BRANCH"
+            else
+              printf 'git push origin %q\n' "$BRANCH"
+            fi
+            echo '```'
+            echo
+            echo 'Dispatch the sync again with the same upstream repo and ref, or wait for Monday if this is the latest upstream release. The workflow resumes at the build and opens the PR.'
+          } > "$OUT_DIR/issue.md"
+          gh issue create --title "Upstream GaggiMate $LABEL needs a manual merge" \
+            --label upstream-sync --body-file "$OUT_DIR/issue.md"
+
+  build:
+    needs: sync
+    if: needs.sync.outputs.open_pr == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/firmware-builds.yml
+    with:
+      ref: ${{ needs.sync.outputs.branch }}
+
+  pr:
+    needs: [sync, build]
+    if: always() && needs.sync.outputs.open_pr == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ needs.sync.outputs.label }}
+          BRANCH: ${{ needs.sync.outputs.branch }}
+          UPSTREAM_REPO: ${{ inputs.upstream_repo || 'jniebuhr/gaggimate' }}
+          UPSTREAM_REF: ${{ needs.sync.outputs.upstream_ref }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          releases=$(gh api --paginate "repos/$UPSTREAM_REPO/releases?per_page=100" |
+            jq -r --arg tag "$UPSTREAM_REF" '.[] | select(.tag_name == $tag) | .html_url')
+          format='- %h %s'
+          if [[ $UPSTREAM_REPO == jniebuhr/gaggimate ]]; then
+            format='- [%h](https://github.com/jniebuhr/gaggimate/commit/%H) %s'
+          fi
+          range="refs/remotes/origin/main..refs/remotes/origin/$BRANCH"
+          # Compare merges to their first parent. Comparing our sync merge to its upstream
+          # parent would incorrectly list the port's own workflow additions and deletions.
+          workflows=$(git log --full-history --diff-merges=first-parent --format= --name-only --no-renames \
+            "$range" -- .github/workflows/ | sed '/^$/d' | sort -u)
+          {
+            if [[ -n $releases ]]; then echo "Upstream release: $releases"; fi
+            echo
+            echo '### Commits on the sync branch'
+            git log --no-merges --format="$format" "$range" --
+            if [[ -n $workflows ]]; then
+              echo
+              echo '### Upstream workflow changes not taken'
+              echo '```text'
+              echo "$workflows"
+              echo '```'
+            fi
+            echo
+            echo "Firmware build: [$BUILD_RESULT]($RUN_URL)"
+            echo
+            echo 'This PR must not be merged before review and machine testing (#23).'
+          } > pr.md
+          args=()
+          if [[ $BUILD_RESULT != success ]]; then args+=(--draft); fi
+          if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+              --title "Merge upstream GaggiMate $LABEL" --label upstream-sync \
+              --body-file pr.md "${args[@]}" 2>pr-error; then
+            cat pr-error >&2
+            echo 'PR creation failed. Check Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests, then rerun the sync.' >> "$GITHUB_STEP_SUMMARY"
+            if grep -qi 'not permitted to create or approve pull requests' pr-error; then
+              echo '::error::Enable Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests.'
+            fi
+            exit 1
+          fi
