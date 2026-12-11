@@ -150,56 +150,13 @@ jobs:
             echo "open_pr=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          {
-            echo "Outcome: $OUTCOME"
-            echo
-            printf 'Upstream range: %s..%s\n' "$(cat "$OUT_DIR/merge_base")" "$(cat "$OUT_DIR/upstream_sha")"
-            echo
-            cat "$OUT_DIR/commits.md"
-            echo
-            if [[ -s $OUT_DIR/workflows.txt ]]; then
-              echo '### Upstream workflow changes not taken'
-              echo '```text'
-              cat "$OUT_DIR/workflows.txt"
-              echo '```'
-              echo
-            fi
-            if [[ -s $OUT_DIR/conflicts.txt ]]; then
-              echo '### Conflicted files'
-              echo '```text'
-              cat "$OUT_DIR/conflicts.txt"
-              echo '```'
-            else
-              echo 'The merge is clean and keeps the workflows from main. GitHub refused the token push because upstream commits in the range touch workflow files.'
-            fi
-            echo
-            echo '### Complete the sync locally'
-            echo '```bash'
-            echo 'git fetch origin'
-            echo 'git switch main && git pull --ff-only'
-            printf 'UPSTREAM_REF=%q UPSTREAM_URL=%q scripts/upstream_sync.sh\n' "$UPSTREAM_REF" "$UPSTREAM_URL"
-            if [[ $OUTCOME == conflict ]]; then
-              echo '# The script aborted the conflict. Restart the same merge for resolution.'
-              printf 'git switch -c %q origin/main\n' "$BRANCH"
-              printf 'git merge --no-ff --no-commit %q\n' "$(cat "$OUT_DIR/upstream_sha")"
-              echo 'git rm -r --force --ignore-unmatch -- .github/workflows/'
-              echo 'git restore --source=origin/main --staged --worktree -- .github/workflows/'
-              echo '```'
-              echo
-              echo 'Resolve the remaining conflicted files listed above. After reviewing the resolutions, stage them and complete the merge.'
-              echo
-              echo '```bash'
-              echo 'git add -A'
-              printf 'git diff --cached --quiet origin/main -- .github/workflows/ && git commit -m %q && git push origin %q\n' "Merge upstream GaggiMate $LABEL" "$BRANCH"
-            else
-              printf 'git push origin %q\n' "$BRANCH"
-            fi
-            echo '```'
-            echo
-            echo 'Dispatch the sync again with the same upstream repo and ref, or wait for Monday if this is the latest upstream release. The workflow resumes at the build and opens the PR.'
-          } > "$OUT_DIR/issue.md"
+          # A refused push leaves the new merge checked out. Use main's report code and paths.
+          git switch --detach "$(cat "$OUT_DIR/base_sha")"
+          scripts/upstream_sync_body.sh issue > "$OUT_DIR/issue.md"
+          labels=(--label upstream-sync)
+          if grep -Fxq '<!-- safety: yes -->' "$OUT_DIR/safety.md"; then labels+=(--label safety); fi
           gh issue create --title "Upstream GaggiMate $LABEL needs a manual merge" \
-            --label upstream-sync --body-file "$OUT_DIR/issue.md"
+            "${labels[@]}" --body-file "$OUT_DIR/issue.md"
 
   build:
     needs: sync
@@ -232,36 +189,13 @@ jobs:
         run: |
           releases=$(gh api --paginate "repos/$UPSTREAM_REPO/releases?per_page=100" |
             jq -r --arg tag "$UPSTREAM_REF" '.[] | select(.tag_name == $tag) | .html_url')
-          format='- %h %s'
-          if [[ $UPSTREAM_REPO == jniebuhr/gaggimate ]]; then
-            format='- [%h](https://github.com/jniebuhr/gaggimate/commit/%H) %s'
-          fi
-          range="refs/remotes/origin/main..refs/remotes/origin/$BRANCH"
-          # Compare merges to their first parent. Comparing our sync merge to its upstream
-          # parent would incorrectly list the port's own workflow additions and deletions.
-          workflows=$(git log --full-history --diff-merges=first-parent --format= --name-only --no-renames \
-            "$range" -- .github/workflows/ | sed '/^$/d' | sort -u)
-          {
-            if [[ -n $releases ]]; then echo "Upstream release: $releases"; fi
-            echo
-            echo '### Commits on the sync branch'
-            git log --no-merges --format="$format" "$range" --
-            if [[ -n $workflows ]]; then
-              echo
-              echo '### Upstream workflow changes not taken'
-              echo '```text'
-              echo "$workflows"
-              echo '```'
-            fi
-            echo
-            echo "Firmware build: [$BUILD_RESULT]($RUN_URL)"
-            echo
-            echo 'This PR must not be merged before review and machine testing (#23).'
-          } > pr.md
-          args=()
+          export RELEASE_URL="$releases" OUT_DIR="$RUNNER_TEMP/upstream-sync-pr"
+          scripts/upstream_sync_body.sh pr > pr.md
+          args=(--label upstream-sync)
+          if grep -Fxq '<!-- safety: yes -->' "$OUT_DIR/safety.md"; then args+=(--label safety); fi
           if [[ $BUILD_RESULT != success ]]; then args+=(--draft); fi
           if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
-              --title "Merge upstream GaggiMate $LABEL" --label upstream-sync \
+              --title "Merge upstream GaggiMate $LABEL" \
               --body-file pr.md "${args[@]}" 2>pr-error; then
             cat pr-error >&2
             echo 'PR creation failed. Check Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests, then rerun the sync.' >> "$GITHUB_STEP_SUMMARY"

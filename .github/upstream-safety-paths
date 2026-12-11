@@ -1,0 +1,36 @@
+# Review category and repository-root git pathspec, one pair per line.
+heater :(glob)lib/GaggiMateController/src/peripherals/Heater*
+heater :(glob)lib/GaggiMateController/src/peripherals/HeaterCoordinator*
+heater :(glob)lib/GaggiMateController/src/peripherals/Max31855Thermocouple*
+heater :(glob)lib/GaggiMateController/src/peripherals/NtcThermistor*
+heater :(glob)lib/GaggiMateController/src/peripherals/NtcTiming.h
+heater :(glob)lib/GaggiMateController/src/peripherals/TemperatureSensor.h
+heater :(glob)lib/NayrodPID/**
+
+pump-valve :(glob)lib/GaggiMateController/src/peripherals/DimmedPump*
+pump-valve :(glob)lib/GaggiMateController/src/peripherals/SimplePump*
+pump-valve :(glob)lib/GaggiMateController/src/peripherals/Pump.h
+pump-valve :(glob)lib/GaggiMateController/src/peripherals/SimpleRelay*
+pump-valve :(glob)lib/GaggiMateController/src/peripherals/FlowSensor*
+
+pressure :(glob)lib/GaggiMateController/src/peripherals/PressureSensor*
+pressure :(glob)lib/GaggiMateController/src/peripherals/PressureTiming.h
+pressure :(glob)lib/GaggiMateController/src/peripherals/ADSAdc*
+pressure :(glob)lib/GaggiMateController/src/peripherals/AdcSchedule.h
+pressure :(glob)lib/GaggiMateController/src/peripherals/SharedI2CBus.h
+pressure :(glob)lib/GaggiMateController/src/peripherals/SoftWireBus*
+
+switches :(glob)lib/GaggiMateController/src/peripherals/DigitalInput*
+
+protocol :(glob)lib/NanoPbComm/**
+
+controller-core :(glob)lib/GaggiMateController/src/GaggiMateController.*
+controller-core :(glob)lib/GaggiMateController/src/ControllerConfig.h
+controller-core :(glob)lib/GaggiMateController/src/utilities.h
+controller-core :(glob)src/controller/**
+
+build :(glob)platformio.ini
+build :(glob)boards/**
+build :(glob)lib/overrides/**
+
+port-only :(glob)lib/Stm32EspCompat/**
