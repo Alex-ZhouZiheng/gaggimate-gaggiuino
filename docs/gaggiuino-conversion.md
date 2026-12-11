@@ -25,8 +25,9 @@ the Gaggiuino board's own pressure transducer and thermocouple.
 - The machine with its working Gaggiuino Gen3 installation (Gaggiuino PCB v3.0 with the STM32U585 Black Pill, Sunton
   8048S043C screen).
 - A computer with USB, a USB-C cable for the Black Pill and a cable for the screen's USB port.
-- [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) (the examples use its
-  command-line tool `STM32_Programmer_CLI`).
+- [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) for the controller (free; ST asks
+  you to sign in before the download). Its installer also installs the USB DFU driver on Windows. The steps below use
+  its window; the same commands for its command-line tool `STM32_Programmer_CLI` are under each step.
 - Desktop Chrome or Edge for the screen flasher. For the command-line fallback, use Python 3 with
   `pip install esptool` (version 4.8 or later). The examples use esptool 5 command names. In esptool 4, use
   `read_flash`, `write_flash` and `erase_flash`.
@@ -44,25 +45,37 @@ reach their USB ports.
 ### Controller
 
 1. Connect the Black Pill's USB-C port to the computer.
-2. Enter the bootloader: hold **BOOT0**, tap **NRST**, release **BOOT0**. The board shows up as "DFU in FS Mode".
-3. Save the whole flash and the option bytes:
+2. Enter the bootloader: hold **BOOT0**, tap **NRST**, and release **BOOT0** about half a second later. Or, with the
+   USB cable unplugged, hold **BOOT0**, plug the cable in and release BOOT0 half a second later. The board shows up as
+   "DFU in FS Mode" (Windows Device Manager: "STM32 BOOTLOADER").
+3. Open STM32CubeProgrammer. In the drop-down at the top right, next to the **Connect** button, choose **USB** (not
+   ST-LINK or UART). Under **USB configuration**, press the refresh button next to **Port** until **USB1** appears,
+   then press **Connect**. If USB1 never appears, the board is not in the bootloader: repeat step 2.
+4. Save the flash. Open **Memory & File editing** (the first icon on the left, a pencil). Enter **Address**
+   `0x08000000` and **Size** `0x200000`, press **Read**, then open the small arrow next to **Read** and choose
+   **Save As…**. Save it as `gaggiuino-controller-flash.bin`. The file must be exactly 2,097,152 bytes.
+5. Save the option bytes. Open **Option bytes** (the **OB** icon on the left) and take a screenshot of each section,
+   **User Configuration** in particular. You need it only if you go back to Gaggiuino.
 
-   ```
-   STM32_Programmer_CLI -c port=usb1 -u 0x08000000 0x200000 gaggiuino-controller-flash.bin
-   STM32_Programmer_CLI -c port=usb1 -ob displ > gaggiuino-controller-option-bytes.txt
-   ```
+Keep these files somewhere safe.
 
-   The flash file must be exactly 2,097,152 bytes. Keep both files somewhere safe.
+With the command-line tool, steps 3–5 are:
 
-If `-c port=usb1` reports "Target device not found" while the GUI can see the board, close the GUI first: only one
-program can hold the DFU connection.
+```
+STM32_Programmer_CLI -c port=usb1 -u 0x08000000 0x200000 gaggiuino-controller-flash.bin
+STM32_Programmer_CLI -c port=usb1 -ob displ > gaggiuino-controller-option-bytes.txt
+```
+
+Only one program can hold the DFU connection. If one of them reports "No DFU detected" or "Target device not found"
+while the other can see the board, press **Disconnect** in the window or close it.
 
 ### Screen
 
 Disconnect the screen from the controller and connect its USB port to your computer. Open the new
-[screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/) in desktop Chrome or Edge. Choose **Save screen backup**,
-select the CH340 port and wait several minutes for the download. Check the file is exactly 16,777,216 bytes
-and keep it somewhere safe. You need it to return to Gaggiuino. The browser flow still needs a test on a real screen.
+[screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/) in desktop Chrome or Edge. Choose
+**Save screen backup**, select the CH340 port and wait several minutes for the download. Check the file is exactly
+16,777,216 bytes and keep it somewhere safe. You need it to return to Gaggiuino. The browser flow still needs a test
+on a real screen.
 
 For the command-line fallback, replace `COM3` with your CH340 serial port and run:
 
@@ -72,13 +85,21 @@ python -m esptool --chip esp32s3 -p COM3 -b 921600 read-flash 0 0x1000000 gaggiu
 
 ## 2. Flash the controller
 
-Still in DFU mode (BOOT0 + NRST again if you reset it):
+Still connected in DFU mode (BOOT0 + NRST and **Connect** again if you reset it):
+
+1. Open **Erasing & Programming** (the second icon on the left, a download arrow).
+2. **File path**: press **Browse** and pick `gaggimate-gaggiuino-controller-dev.bin` from the release.
+3. **Start address**: `0x08000000`.
+4. Tick **Verify programming**. Leave **Skip flash erase before programming** unticked.
+5. Press **Start Programming**. The progress bar fills twice, once to write and once to verify; wait until the
+   second pass has finished and the log reports success.
+6. Press **Disconnect**, then tap **NRST** on the board without BOOT0. GaggiMate starts.
+
+With the command-line tool:
 
 ```
 STM32_Programmer_CLI -c port=usb1 -w gaggimate-gaggiuino-controller-dev.bin 0x08000000 -v
 ```
-
-Wait for "Download verified successfully", then tap **NRST** without BOOT0.
 
 Use the development build (`-dev`) while you commission the machine. It writes a diagnostic log, which you can read
 over USB now and over Wi-Fi later. Switching to the service build is a wireless update once everything works.
@@ -198,16 +219,25 @@ recover. Update to a later version with `ota-display` first.
 
 Unplug the machine from the mains.
 
-Controller, in DFU mode (BOOT0 + NRST):
+Controller, in DFU mode (BOOT0 + NRST) and connected in STM32CubeProgrammer as in step 1:
 
-1. Check the bank setting: `STM32_Programmer_CLI -c port=usb1 -ob displ`. GaggiMate's wireless updates toggle the
-   option `SWAP_BANK`. If it shows `SWAP_BANK : 0x1`, set it back first:
-   `STM32_Programmer_CLI -c port=usb1 -ob SWAP_BANK=0`, then re-enter DFU.
-2. Write your backup: `STM32_Programmer_CLI -c port=usb1 -w gaggiuino-controller-flash.bin 0x08000000 -v`.
-3. Compare `-ob displ` with your saved `gaggiuino-controller-option-bytes.txt`. They should match.
+1. Check the bank setting. GaggiMate's wireless updates toggle the option `SWAP_BANK`. Open **Option bytes**,
+   **User Configuration**. If **SWAP_BANK** is ticked, untick it and press **Apply**. The board restarts: enter DFU
+   again and reconnect.
+2. Write your backup as in step 2, with `gaggiuino-controller-flash.bin` at `0x08000000`.
+3. Compare the **Option bytes** page with your screenshots. They should match.
 
-For the screen, open the [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/), choose your saved 16 MiB
-`.bin` under **Restore a backup** and click **Restore backup**. Confirm the erase and select the CH340 port.
+With the command-line tool:
+
+```
+STM32_Programmer_CLI -c port=usb1 -ob displ                  # shows SWAP_BANK : 0x1? then:
+STM32_Programmer_CLI -c port=usb1 -ob SWAP_BANK=0            # and re-enter DFU
+STM32_Programmer_CLI -c port=usb1 -w gaggiuino-controller-flash.bin 0x08000000 -v
+STM32_Programmer_CLI -c port=usb1 -ob displ                  # compare with gaggiuino-controller-option-bytes.txt
+```
+
+For the screen, open the [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/), choose your
+saved 16 MiB `.bin` under **Restore a backup** and click **Restore backup**. Confirm the erase and select the CH340 port.
 Leave the cable connected until verification finishes.
 
 For the command-line fallback:
