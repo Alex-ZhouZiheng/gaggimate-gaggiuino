@@ -384,3 +384,5 @@ int64_t esp_timer_get_time(void) {
     taskEXIT_CRITICAL();
     return result;
 }
+
+#error "Deliberate CI check for #20: this commit is reverted next"
