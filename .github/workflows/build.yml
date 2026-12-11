@@ -1,0 +1,73 @@
+name: Firmware builds
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.environment }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # `platform` names the PlatformIO cache: envs on the same platform download the same packages, so they share
+      # one cache instead of storing several GB of identical toolchains per env.
+      matrix:
+        include:
+          - environment: controller
+            platform: espressif32
+          - environment: display-sunton8048
+            platform: espressif32
+          - environment: display-sunton8048-gaggiuino
+            platform: espressif32
+          - environment: controller-gaggiuino
+            platform: ststm32
+          - environment: controller-gaggiuino-dev
+            platform: ststm32
+          - environment: display-sim-8048
+            platform: native
+            # The simulator embeds src/display/webassets/web_ui.bin and, unlike the firmware envs, has no stub for it.
+            web_ui: true
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: ${{ runner.os }}-pio-${{ matrix.platform }}-${{ hashFiles('platformio.ini', 'boards/**') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-${{ matrix.platform }}-
+      - name: Install PlatformIO Core
+        run: pip install platformio
+      - name: Install SDL2
+        if: matrix.platform == 'native'
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - uses: actions/setup-node@v7
+        if: matrix.web_ui
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build simulator web UI
+        if: matrix.web_ui
+        run: scripts/build_webui.sh
+      - name: Build firmware
+        run: pio run -e "${{ matrix.environment }}"
