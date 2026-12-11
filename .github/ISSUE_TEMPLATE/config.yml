@@ -3,6 +3,9 @@ contact_links:
   - name: How to use GaggiMate
     url: https://gaggimate.eu/
     about: Profiles, the web interface, scales and settings are GaggiMate features, documented there.
-  - name: Conversion guide
+  - name: Flashing guide
     url: https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/blob/main/docs/gaggiuino-conversion.md
-    about: Backing up Gaggiuino, flashing, first run and known issues.
+    about: Backing up Gaggiuino and flashing both boards.
+  - name: After flashing
+    url: https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/blob/main/docs/gaggiuino-after-flashing.md
+    about: First-run checks, wireless updates, going back to Gaggiuino and troubleshooting.

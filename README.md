@@ -33,15 +33,17 @@ machine's wiring. You replace the firmware on the two boards, and that's the who
 | ↩️ **Reversible** | Back up the Gaggiuino firmware first, and you can restore it whenever you like. |
 | 📶 **Flash over USB once, then over Wi-Fi** | After the first flash, controller and screen updates and the controller's log go over Wi-Fi. The controller stays inside the machine, and a failed controller update rolls back by itself. |
 
-## From Gaggiuino to GaggiMate in four steps
+## How to flash
 
-1. **Back up** the Gaggiuino firmware of both boards over USB.
-2. **Flash the controller** over USB with STM32CubeProgrammer.
-3. **Flash the screen** over USB with the new [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/).
-4. **Put everything back as it was** and follow the first-run checks.
+With the machine unplugged from the mains:
 
-The [conversion guide](docs/gaggiuino-conversion.md) has every command and what to check at each step. The firmware is
-in the [releases](../../releases).
+1. **Controller**: in [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html), back up the
+   Gaggiuino firmware, then flash `gaggimate-gaggiuino-controller-dev.bin` from the [releases](../../releases).
+2. **Screen**: open the [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/) in Chrome or
+   Edge, press **Save screen backup**, then **Install GaggiMate**.
+3. **Put everything back as it was**, then do the [checks before the first run](docs/gaggiuino-after-flashing.md).
+
+Step by step, with every button: **[flashing guide](docs/gaggiuino-conversion.md)**.
 
 ## On the screen
 
@@ -100,7 +102,7 @@ Tested on mains so far:
 > [!WARNING]
 > **Early pre-release that switches mains voltage.** It has run on one machine (Gaggia Classic Pro, 230 V / 50 Hz)
 > since December 2026. Keep the machine's thermostat and thermal fuse in place and don't leave it unattended while
-> you commission it. Read [what is verified](docs/gaggiuino-conversion.md#status) first. You use it at your own risk.
+> you commission it. Read [what is verified](docs/gaggiuino-after-flashing.md#status) first. You use it at your own risk.
 
 ## Contributing
 
@@ -130,7 +132,9 @@ embeds an empty placeholder.
 
 ## Documentation
 
-- [docs/gaggiuino-conversion.md](docs/gaggiuino-conversion.md): the conversion guide.
+- [docs/gaggiuino-conversion.md](docs/gaggiuino-conversion.md): flashing both boards.
+- [docs/gaggiuino-after-flashing.md](docs/gaggiuino-after-flashing.md): checks before and during the first run,
+  wireless updates and the controller log, going back to Gaggiuino, troubleshooting.
 - [docs/gaggiuino-bring-up.md](docs/gaggiuino-bring-up.md): how the Gaggiuino board support works (safe-off,
   watchdog, zero-cross and pump gate, pressure input, dual-bank updates) and the bench and on-machine results.
 - [CONTRIBUTING.md](CONTRIBUTING.md): machine reports, bug reports, building and the safety rules for code.
