@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gaggiuino maintenance over Wi-Fi, through the Sunton display (env:display-sunton8048-gaggiuino).
 
+  gaggiuino_tools.py HOST selftest [--pump]                check the conversion; optionally test the pump
   gaggiuino_tools.py HOST log [--out FILE] [--minutes N]   follow the controller log (development controller build)
   gaggiuino_tools.py HOST ota-controller FIRMWARE.bin      flash the controller over the display link
   gaggiuino_tools.py HOST ota-display FIRMWARE.bin         flash the display itself
@@ -85,12 +86,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("host")
     sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("selftest").add_argument("--pump", action="store_true", help="confirm and run a three-second flush")
     lp = sub.add_parser("log")
     lp.add_argument("--out")
     lp.add_argument("--minutes", type=float, default=0)
     sub.add_parser("ota-controller").add_argument("firmware")
     sub.add_parser("ota-display").add_argument("firmware")
     a = p.parse_args()
+    if a.cmd == "selftest":
+        from gaggiuino_selftest import selftest
+        return selftest(a.host, a.pump, get)
     if a.cmd == "log":
         follow_log(a.host, a.out, a.minutes)
         return 0
