@@ -43,6 +43,16 @@ machine's wiring. You replace the firmware on the two boards, and that's the who
 The [conversion guide](docs/gaggiuino-conversion.md) has every command and what to check at each step. The firmware is
 in the [releases](../../releases).
 
+## On the screen
+
+<p align="center">
+  <img alt="Three screens on the 800×480 panel: standby with the clock and GaggiMate logo; the brew screen at 92 °C with the Default profile selected; a shot in progress at 10 bar, 22 of 28 seconds" src="docs/assets/gaggiuino/screens-800x480.png" width="860" />
+</p>
+
+Standby, the brew screen and a running shot on the 4.3" 800×480 screen. This is GaggiMate's own interface, centred on
+the wide panel as it shows on the machine. The images come from the desktop simulator (`pio run -e display-sim-8048`),
+which runs the same display code.
+
 ## It pulls real shots
 
 <p align="center">
