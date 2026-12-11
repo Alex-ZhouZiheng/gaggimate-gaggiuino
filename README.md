@@ -42,7 +42,8 @@ With the machine unplugged from the mains:
 2. **Screen**: open the [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/) in Chrome or
    Edge, press **Save screen backup**, **Check screen**, then **Install GaggiMate**. Screens with a locked chip (often
    from approved Gaggiuino suppliers) cannot be converted; the check tells you.
-3. **Put everything back as it was**, then do the [checks before the first run](docs/gaggiuino-after-flashing.md).
+3. **Put everything back as it was**, switch on and run the [self-test](docs/gaggiuino-after-flashing.md) from your
+   computer. All checks passed: done.
 
 Step by step, with every button: **[flashing guide](docs/gaggiuino-conversion.md)**.
 
@@ -134,8 +135,8 @@ embeds an empty placeholder.
 ## Documentation
 
 - [docs/gaggiuino-conversion.md](docs/gaggiuino-conversion.md): flashing both boards.
-- [docs/gaggiuino-after-flashing.md](docs/gaggiuino-after-flashing.md): checks before and during the first run,
-  wireless updates and the controller log, going back to Gaggiuino, troubleshooting.
+- [docs/gaggiuino-after-flashing.md](docs/gaggiuino-after-flashing.md): the self-test, updates, going back to
+  Gaggiuino, what has been tested.
 - [docs/gaggiuino-bring-up.md](docs/gaggiuino-bring-up.md): how the Gaggiuino board support works (safe-off,
   watchdog, zero-cross and pump gate, pressure input, dual-bank updates) and the bench and on-machine results.
 - [CONTRIBUTING.md](CONTRIBUTING.md): machine reports, bug reports, building and the safety rules for code.

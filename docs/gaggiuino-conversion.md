@@ -48,9 +48,8 @@ the command line below works too.
 
 ## Next
 
-Put the boards back and reconnect the harness exactly as it was. **Before you plug in the mains**, go through
-[After flashing](gaggiuino-after-flashing.md): the checks without mains, the first run, wireless updates and how to go
-back to Gaggiuino.
+Put the boards back, reconnect everything exactly as it was, switch the machine on and run the
+[self-test](gaggiuino-after-flashing.md). Updates and going back to Gaggiuino are on the same page.
 
 <details>
 <summary>Command line instead</summary>

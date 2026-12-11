@@ -15,7 +15,7 @@ other machines testing it and reporting back, so a careful report is as valuable
 
 | You have | You can |
 |---|---|
-| A Gaggiuino Gen3 machine other than a 230 V Gaggia Classic Pro | Convert it with the [flashing guide](docs/gaggiuino-conversion.md), run the [checks after flashing](docs/gaggiuino-after-flashing.md), and open a **machine report**. Partial reports help too, for example a bench check without mains. |
+| A Gaggiuino Gen3 machine other than a 230 V Gaggia Classic Pro | Convert it with the [flashing guide](docs/gaggiuino-conversion.md), run the [self-test](docs/gaggiuino-after-flashing.md), and open a **machine report**. Partial reports help too, for example a bench check without mains. |
 | A converted machine | Report bugs with logs, pick up an issue labelled [needs testing](../../issues?q=is%3Aopen+label%3A%22needs+testing%22), and confirm or correct the guide. |
 | C++ or web experience | Pick an issue labelled `help wanted`, or the larger open work: a screen layout made for 800×480. |
 

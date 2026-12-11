@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing. Flash with [docs/gaggiuino-conversion.md](https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/blob/main/docs/gaggiuino-conversion.md), follow the checks in [docs/gaggiuino-after-flashing.md](https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/blob/main/docs/gaggiuino-after-flashing.md) and report what you got to; a bench check without mains helps too.
+        Thanks for testing. Flash with [docs/gaggiuino-conversion.md](https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/blob/main/docs/gaggiuino-conversion.md) and report what you got to; a bench check without mains helps too.
         Remove Wi-Fi names, IP addresses and other personal details from logs before you attach them.
   - type: input
     id: machine

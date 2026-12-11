@@ -8,6 +8,7 @@
 #   version.txt, display-firmware.bin, board-firmware.bin   read by the screen's built-in updater
 #                                                           (board-firmware.bin is the dev controller build)
 #   gaggimate-gaggiuino-*.bin, SHA256SUMS.txt               for people flashing by hand (see docs/gaggiuino-conversion.md)
+#   gaggiuino-tools.zip                                     self-test and wireless tools (scripts/gaggiuino_tools.py)
 # GitHub's "latest" release never points at a pre-release, so the built-in updater only offers full releases.
 set -euo pipefail
 
@@ -48,6 +49,9 @@ python3 "$esptool" --chip esp32s3 merge_bin -o "$out/gaggimate-gaggiuino-display
 echo "$tag" > "$out/version.txt"
 cp "$out/gaggimate-gaggiuino-display-sunton8048-app.bin" "$out/display-firmware.bin"
 cp "$out/gaggimate-gaggiuino-controller-dev.bin" "$out/board-firmware.bin"
+
+# The self-test and wireless tools, for people who do not clone the repository.
+python3 -m zipfile -c "$out/gaggiuino-tools.zip" scripts/gaggiuino_tools.py scripts/gaggiuino_selftest.py
 
 (cd "$out" && sha256sum gaggimate-gaggiuino-*.bin > SHA256SUMS.txt)
 for f in "$out"/*.bin; do
