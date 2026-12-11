@@ -16,7 +16,13 @@
 #include <mutex>
 #include <vector>
 #ifndef GAGGIMATE_HEADLESS
+#ifdef GM_UI_LANDSCAPE_8048
+#include <display/ui/sunton8048/Sunton8048UI.h>
+using DisplayUI = Sunton8048UI;
+#else
 #include <display/ui/default/DefaultUI.h>
+using DisplayUI = DefaultUI;
+#endif
 #endif
 
 const IPAddress WIFI_AP_IP(4, 4, 4, 1); // the IP address the web server, Samsung requires the IP to be in public space
@@ -99,7 +105,7 @@ class Controller {
     Settings &getSettings() { return settings; }
     ProfileManager *getProfileManager() { return profileManager; }
 #ifndef GAGGIMATE_HEADLESS
-    DefaultUI *getUI() const { return ui; }
+    DisplayUI *getUI() const { return ui; }
     bool areGaugeSetpointsInside() const { return gaugeSetpointsInside; }
 #endif
     bool isErrorState() const { return error > 0; }
@@ -246,7 +252,7 @@ class Controller {
     // Private Attributes
     Driver *driver = nullptr;
 #ifndef GAGGIMATE_HEADLESS
-    DefaultUI *ui = nullptr;
+    DisplayUI *ui = nullptr;
     bool gaugeSetpointsInside = false;
 #endif
     GaggiMateClient comms;

@@ -1,0 +1,370 @@
+#pragma once
+
+#include <atomic>
+#include <display/core/PluginManager.h>
+#include <display/core/ProfileManager.h>
+#include <display/core/constants.h>
+#include <display/drivers/Driver.h>
+#include <display/models/profile.h>
+#include <display/ui/sunton8048/ArcGauge.h>
+#include <display/ui/sunton8048/Charts8048.h>
+#include <display/ui/sunton8048/Theme8048.h>
+#include <mutex>
+#include <vector>
+
+class Controller;
+
+enum class Screen8048 {
+    Standby,
+    Brew,
+    Status,
+    Profiles,
+    Steam,
+    Water,
+    Grind,
+    Info,
+    Welcome,
+};
+
+class Sunton8048UI {
+  public:
+    Sunton8048UI(Controller *controller, Driver *driver, PluginManager *pluginManager);
+
+    void init();
+    void loop();
+    void loopProfiles();
+
+    void changeScreen(Screen8048 screen);
+    void onWelcomeContinue();
+    Screen8048 getCurrentScreen() const { return currentScreen; }
+
+    void setBrightness(int brightness) {
+        if (panelDriver) {
+            panelDriver->setBrightness(brightness);
+        }
+    }
+
+    void setBrewConfirmVisible(bool visible) {
+        brewConfirmVisible = visible;
+        rerender = true;
+    }
+    bool isBrewConfirmVisible() const { return brewConfirmVisible; }
+
+    void markDirty() { rerender = true; }
+    void markProfileDirty() {
+        profileDirty = true;
+        rerender = true;
+    }
+    void markProfileClean() {
+        profileDirty = false;
+        rerender = true;
+    }
+    void applyTheme();
+
+    bool isTaskHealthy() const {
+        return is_task_healthy(eTaskGetState(taskHandle)) && is_task_healthy(eTaskGetState(profileTaskHandle));
+    }
+
+  private:
+    static constexpr int RERENDER_INTERVAL_IDLE = 1000;
+    static constexpr int RERENDER_INTERVAL_ACTIVE = 100;
+
+    void setupPanel();
+    void buildAllScreens();
+    void buildStandbyScreen();
+    void buildWelcomeScreen();
+    void buildWorkspaceShell();
+    void buildBrewPage(lv_obj_t *parent);
+    void buildStatusPage(lv_obj_t *parent);
+    void buildProfilesPage(lv_obj_t *parent);
+    void buildSteamPage(lv_obj_t *parent);
+    void buildWaterPage(lv_obj_t *parent);
+    void buildGrindPage(lv_obj_t *parent);
+    void buildInfoPage(lv_obj_t *parent);
+    void buildConfirmModal(lv_obj_t *parent);
+
+    void applyThemeToWidgets();
+    void handleScreenChange();
+    static Screen8048 screenForMode(int mode);
+
+    void updateTopbarAndRail();
+    void updateStandbyScreen();
+    void updateWelcomeScreen();
+    void updateBrewPage();
+    void updateStatusPage();
+    void updateShotChart();
+    void updateProfilesPage();
+    void updateSteamPage();
+    void updateWaterPage();
+    void updateGrindPage();
+    void updateInfoPage();
+    void updateConfirmModal();
+    void updateAccessQrCode(lv_obj_t *qrcode, lv_obj_t *captionLabel);
+
+    void rebuildProfileList();
+    void refreshProfileDetail();
+    bool isChartShot();
+    void reloadProfiles() { profileLoaded = 0; }
+    void onWakeup();
+    void onSelectNav(Screen8048 target);
+    void onTareAll();
+    void onProfileLoadClicked();
+
+    // Shared dependencies
+    Driver *panelDriver = nullptr;
+    Controller *controller = nullptr;
+    PluginManager *pluginManager = nullptr;
+    ProfileManager *profileManager = nullptr;
+
+    // State
+    ui8048::Palette pal = ui8048::PALETTE_DARK;
+    int currentThemeMode = -1;
+    Screen8048 currentScreen = Screen8048::Standby;
+    Screen8048 targetScreen = Screen8048::Standby;
+    bool initialized = false;
+    bool welcomeActive = false;
+    bool apActive = false;
+    bool wifiConnected = false;
+    bool waitingForController = false;
+    bool updateAvailable = false;
+    bool pressureAvailable = true;
+    bool dualBoiler = false;
+    bool grindAvailable = false;
+    bool profileDirty = false;
+    bool brewConfirmVisible = false;
+    bool touchFlushHeld = false;
+    bool rerender = true;
+
+    int mode = MODE_STANDBY;
+    float currentTemp = 0.0f;
+    float targetTemp = 93.0f;
+    float currentSteamTemp = 0.0f;
+    float targetSteamTemp = 145.0f;
+    float pressure = 0.0f;
+    double activeWeight = 0.0;
+    unsigned long lastRender = 0;
+    unsigned long standbyEnterTime = 0;
+
+    // Shot chart tracking
+    unsigned long lastShotSample = 0;
+    unsigned long shotChartStarted = 0;
+    size_t shotPhaseIndex = 0;
+
+    // Favorited profiles cache (profileTask -> UI task)
+    std::atomic<int> profileLoaded{0};
+    std::mutex profilesMutex;
+    std::vector<String> favoritedProfileIds;
+    std::vector<Profile> favoritedProfiles;
+    int profilesGeneration = 0;
+    int renderedProfilesGen = -1;
+    int previewProfileIdx = 0;
+    String brewChartProfileId;
+    int brewChartProfileGen = -1;
+    float brewChartDuration = -1.0f;
+    float lastBrewVolumetricTarget = 36.0f;
+    String qrLastInfoContent;
+    String qrLastWelcomeContent;
+    bool lastBrewScaleVisible = true;
+
+    // ---------- LVGL Widget Handles ----------
+    lv_obj_t *standbyScreen = nullptr;
+    lv_obj_t *welcomeScreen = nullptr;
+    lv_obj_t *workspaceScreen = nullptr;
+
+    // Track all 1px dividers for instant Dark/Light re-theming
+    std::vector<lv_obj_t *> dividers;
+
+    // Standby widgets
+    lv_obj_t *standbyBrand = nullptr;
+    lv_obj_t *standbyLinkIcon = nullptr;
+    lv_obj_t *standbyWifiIcon = nullptr;
+    lv_obj_t *standbyUpdateIcon = nullptr;
+    lv_obj_t *standbyClock = nullptr;
+    lv_obj_t *standbySub = nullptr;
+    lv_obj_t *standbyError = nullptr;
+    lv_obj_t *standbyHint = nullptr;
+
+    // Welcome widgets
+    lv_obj_t *welcomeBrand = nullptr;
+    lv_obj_t *welcomeTitle = nullptr;
+    lv_obj_t *welcomeDesc = nullptr;
+    lv_obj_t *welcomeNetKey = nullptr;
+    lv_obj_t *welcomeNetVal = nullptr;
+    lv_obj_t *welcomeUrlKey = nullptr;
+    lv_obj_t *welcomeUrlVal = nullptr;
+    ui8048::PillButton welcomeContinueBtn;
+    lv_obj_t *welcomeQrBox = nullptr;
+    lv_obj_t *welcomeQr = nullptr;
+    lv_obj_t *welcomeQrCaption = nullptr;
+
+    // Shell: Left Navigation Rail (68px) + Topbar (42px)
+    struct NavItem {
+        Screen8048 screen;
+        lv_obj_t *btn = nullptr;
+        lv_obj_t *icon = nullptr;
+        lv_obj_t *label = nullptr;
+    };
+    NavItem navItems[7];
+    lv_obj_t *topbarProfileLabel = nullptr;
+    lv_obj_t *topbarWarnPill = nullptr;
+    lv_obj_t *topbarWarnIcon = nullptr;
+    lv_obj_t *topbarWarnText = nullptr;
+    lv_obj_t *topbarTelemetry = nullptr;
+    lv_obj_t *topbarLinkIcon = nullptr;
+    lv_obj_t *topbarWifiIcon = nullptr;
+    lv_obj_t *topbarUpdateIcon = nullptr;
+    lv_obj_t *topbarClock = nullptr;
+
+    // Content pages inside workspace
+    lv_obj_t *brewPage = nullptr;
+    lv_obj_t *statusPage = nullptr;
+    lv_obj_t *profilesPage = nullptr;
+    lv_obj_t *steamPage = nullptr;
+    lv_obj_t *waterPage = nullptr;
+    lv_obj_t *grindPage = nullptr;
+    lv_obj_t *infoPage = nullptr;
+
+    // Brew page widgets
+    ui8048::ArcGauge brewBoilerGauge;
+    ui8048::ArcGauge brewPressureGauge;
+    lv_obj_t *brewGaugeDivider = nullptr;
+    lv_obj_t *brewProfileHeader = nullptr;
+    lv_obj_t *brewProfileName = nullptr;
+    lv_obj_t *brewProfileMeta = nullptr;
+    lv_obj_t *brewProfileLink = nullptr;
+    lv_obj_t *brewProfileChev = nullptr;
+    lv_obj_t *brewLegendRow = nullptr;
+    lv_obj_t *brewLegendPressLine = nullptr;
+    lv_obj_t *brewLegendPressText = nullptr;
+    lv_obj_t *brewLegendFlowLine = nullptr;
+    lv_obj_t *brewLegendFlowText = nullptr;
+    ui8048::ProfileChart8048 brewProfileChart;
+    lv_obj_t *brewScaleDivider = nullptr;
+    lv_obj_t *brewScaleRow = nullptr;
+    lv_obj_t *brewScaleKey = nullptr;
+    lv_obj_t *brewScaleVal = nullptr;
+    lv_obj_t *brewScaleMode = nullptr;
+    ui8048::PillButton brewSetDoseBtn;
+    ui8048::PillButton brewTareBtn;
+    lv_obj_t *brewModeWeightTab = nullptr;
+    lv_obj_t *brewModeTimeTab = nullptr;
+    lv_obj_t *brewAdjustHint = nullptr;
+    lv_obj_t *brewDirtyRow = nullptr;
+    ui8048::PillButton brewSaveBtn;
+    ui8048::PillButton brewSaveNewBtn;
+    ui8048::PillButton brewResetBtn;
+    lv_obj_t *brewTempDec = nullptr;
+    lv_obj_t *brewTempInc = nullptr;
+    lv_obj_t *brewTempKey = nullptr;
+    lv_obj_t *brewTempVal = nullptr;
+    lv_obj_t *brewTargetDec = nullptr;
+    lv_obj_t *brewTargetInc = nullptr;
+    lv_obj_t *brewTargetKey = nullptr;
+    lv_obj_t *brewTargetVal = nullptr;
+    ui8048::PillButton brewFlushBtn;
+    ui8048::PillButton brewStartBtn;
+
+    // Status page widgets (Chart view + Progress view)
+    lv_obj_t *statusChartContainer = nullptr;
+    lv_obj_t *statusPhaseLabel = nullptr;
+    lv_obj_t *statusProfileLabel = nullptr;
+    lv_obj_t *statusTimerLabel = nullptr;
+    lv_obj_t *statusYieldLabel = nullptr;
+    lv_obj_t *statusYieldTargetLabel = nullptr;
+    lv_obj_t *statusProgressTrack = nullptr;
+    lv_obj_t *statusProgressFill = nullptr;
+    ui8048::ShotChart8048 statusShotChart;
+    lv_obj_t *statusStatPressKey = nullptr;
+    lv_obj_t *statusStatPressVal = nullptr;
+    lv_obj_t *statusStatPressBar = nullptr;
+    lv_obj_t *statusStatFlowKey = nullptr;
+    lv_obj_t *statusStatFlowVal = nullptr;
+    lv_obj_t *statusStatFlowBar = nullptr;
+    lv_obj_t *statusStatTempKey = nullptr;
+    lv_obj_t *statusStatTempVal = nullptr;
+    lv_obj_t *statusStatWeightKey = nullptr;
+    lv_obj_t *statusStatWeightVal = nullptr;
+    ui8048::PillButton statusActionBtn;
+
+    lv_obj_t *statusProgContainer = nullptr;
+    lv_obj_t *statusProgPhase = nullptr;
+    lv_obj_t *statusProgProfile = nullptr;
+    lv_obj_t *statusProgBar = nullptr;
+    lv_obj_t *statusProgTimeKey = nullptr;
+    lv_obj_t *statusProgTimeVal = nullptr;
+    lv_obj_t *statusProgYieldKey = nullptr;
+    lv_obj_t *statusProgYieldVal = nullptr;
+    lv_obj_t *statusProgPressKey = nullptr;
+    lv_obj_t *statusProgPressVal = nullptr;
+    lv_obj_t *statusProgFlowVal = nullptr;
+    ui8048::PillButton statusProgActionBtn;
+
+    // Profiles page widgets
+    lv_obj_t *profilesList = nullptr;
+    std::vector<lv_obj_t *> profileRows;
+    lv_obj_t *profileDetailName = nullptr;
+    lv_obj_t *profileDetailMeta = nullptr;
+    ui8048::ProfileChart8048 profileDetailChart;
+    ui8048::PillButton profileLoadBtn;
+
+    // Steam page widgets
+    ui8048::ArcGauge steamGauge;
+    lv_obj_t *steamStatusLabel = nullptr;
+    lv_obj_t *steamTargetKey = nullptr;
+    lv_obj_t *steamTargetVal = nullptr;
+    lv_obj_t *steamDecBtn = nullptr;
+    lv_obj_t *steamIncBtn = nullptr;
+    ui8048::PillButton steamToggleBtn;
+
+    // Water page widgets
+    ui8048::ArcGauge waterGauge;
+    lv_obj_t *waterStatusLabel = nullptr;
+    lv_obj_t *waterTargetKey = nullptr;
+    lv_obj_t *waterTargetVal = nullptr;
+    lv_obj_t *waterDecBtn = nullptr;
+    lv_obj_t *waterIncBtn = nullptr;
+    ui8048::PillButton waterActionBtn;
+
+    // Grind page widgets
+    lv_obj_t *grindTitle = nullptr;
+    lv_obj_t *grindModeWeightTab = nullptr;
+    lv_obj_t *grindModeTimeTab = nullptr;
+    lv_obj_t *grindHeroVal = nullptr;
+    lv_obj_t *grindScaleVal = nullptr;
+    lv_obj_t *grindAdjustKey = nullptr;
+    lv_obj_t *grindDecBtn = nullptr;
+    lv_obj_t *grindIncBtn = nullptr;
+    ui8048::PillButton grindActionBtn;
+    ui8048::PillButton grindTareBtn;
+
+    // Info page widgets
+    lv_obj_t *infoWifiKey = nullptr;
+    lv_obj_t *infoWifiVal = nullptr;
+    lv_obj_t *infoUrlKey = nullptr;
+    lv_obj_t *infoUrlVal = nullptr;
+    lv_obj_t *infoDisplayKey = nullptr;
+    lv_obj_t *infoDisplayVal = nullptr;
+    lv_obj_t *infoControllerKey = nullptr;
+    lv_obj_t *infoControllerVal = nullptr;
+    lv_obj_t *infoUpdateRow = nullptr;
+    lv_obj_t *infoUpdateKey = nullptr;
+    lv_obj_t *infoUpdateVal = nullptr;
+    lv_obj_t *infoQrBox = nullptr;
+    lv_obj_t *infoQr = nullptr;
+    lv_obj_t *infoQrCaption = nullptr;
+
+    // Brew confirm modal widgets
+    lv_obj_t *confirmBackdrop = nullptr;
+    lv_obj_t *confirmDialog = nullptr;
+    lv_obj_t *confirmIcon = nullptr;
+    lv_obj_t *confirmTitle = nullptr;
+    lv_obj_t *confirmMessage = nullptr;
+    ui8048::PillButton confirmCancelBtn;
+    ui8048::PillButton confirmProceedBtn;
+
+    // FreeRTOS tasks
+    xTaskHandle taskHandle = nullptr;
+    xTaskHandle profileTaskHandle = nullptr;
+    static void loopTask(void *arg);
+    static void profileLoopTask(void *arg);
+};

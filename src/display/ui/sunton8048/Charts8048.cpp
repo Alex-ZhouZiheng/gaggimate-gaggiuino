@@ -1,0 +1,517 @@
+#include "Charts8048.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <esp32-hal-psram.h>
+
+namespace ui8048 {
+
+namespace {
+constexpr lv_coord_t CHART_SCALE = 1000;
+constexpr lv_coord_t DOT_RADIUS = 3;
+constexpr lv_coord_t PAD_LEFT = 24;
+constexpr lv_coord_t PAD_TOP = 16;
+constexpr lv_coord_t PAD_RIGHT = 8;
+constexpr lv_coord_t PAD_BOTTOM = 10;
+constexpr float PROFILE_STEP = 0.1f;
+constexpr float PROFILE_MIN_RANGE = 10.0f;
+constexpr uint32_t ZOOM_ANIM_MS = 400;
+constexpr int32_t ZOOM_ANIM_STEPS = 1000;
+
+float applyEasing(float t, TransitionType type) {
+    if (t <= 0.0f)
+        return 0.0f;
+    if (t >= 1.0f)
+        return 1.0f;
+    switch (type) {
+    case TransitionType::LINEAR:
+        return t;
+    case TransitionType::EASE_IN:
+        return t * t;
+    case TransitionType::EASE_OUT:
+        return 1.0f - (1.0f - t) * (1.0f - t);
+    case TransitionType::EASE_IN_OUT:
+        return t < 0.5f ? 2.0f * t * t : 1.0f - 2.0f * (1.0f - t) * (1.0f - t);
+    default:
+        return 1.0f;
+    }
+}
+
+lv_coord_t scaleY(float value, float maxVal) {
+    if (maxVal <= 0.001f)
+        return 0;
+    const int32_t s = lroundf((value / maxVal) * CHART_SCALE);
+    return static_cast<lv_coord_t>(LV_CLAMP(0, s, CHART_SCALE));
+}
+
+float growRange(float range, float value, float step) {
+    while (value > range)
+        range += step;
+    return range;
+}
+
+void styleBaseChart(lv_obj_t *chart, uint16_t pointCnt) {
+    lv_obj_remove_style_all(chart);
+    lv_obj_clear_flag(chart, LV_OBJ_FLAG_SCROLLABLE);
+    lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
+    lv_chart_set_point_count(chart, pointCnt);
+    lv_chart_set_range(chart, LV_CHART_AXIS_PRIMARY_Y, 0, CHART_SCALE);
+    lv_chart_set_div_line_count(chart, 0, 0);
+    lv_obj_set_style_bg_opa(chart, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(chart, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_left(chart, PAD_LEFT, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(chart, PAD_TOP, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(chart, PAD_RIGHT, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(chart, PAD_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_line_width(chart, 2, LV_PART_ITEMS);
+    lv_obj_set_style_size(chart, 0, LV_PART_INDICATOR);
+}
+
+void drawAxisAndGrid(lv_obj_t *chart, lv_draw_ctx_t *drawCtx, const Palette &pal, float yRange) {
+    lv_area_t content;
+    lv_obj_get_content_coords(chart, &content);
+    const lv_coord_t h = lv_area_get_height(&content);
+    if (h <= 0)
+        return;
+
+    lv_draw_line_dsc_t grid;
+    lv_draw_line_dsc_init(&grid);
+    grid.color = lv_color_hex(pal.line);
+    grid.width = 1;
+    grid.opa = LV_OPA_COVER;
+
+    lv_draw_label_dsc_t lbl;
+    lv_draw_label_dsc_init(&lbl);
+    lbl.font = &font_mono_12;
+    lbl.color = lv_color_hex(pal.fg3);
+    lbl.opa = LV_OPA_COVER;
+
+    const float step = yRange > 12.0f ? 4.0f : 3.0f;
+    char buf[8];
+    for (float v = 0.0f; v <= yRange + 0.01f; v += step) {
+        const float ratio = v / yRange;
+        const lv_coord_t y = content.y2 - static_cast<lv_coord_t>(lroundf(ratio * h));
+        const lv_point_t p1 = {content.x1, y};
+        const lv_point_t p2 = {content.x2, y};
+        lv_draw_line(drawCtx, &grid, &p1, &p2);
+
+        snprintf(buf, sizeof(buf), "%d", static_cast<int>(lroundf(v)));
+        const lv_area_t ta = {static_cast<lv_coord_t>(content.x1 - PAD_LEFT), static_cast<lv_coord_t>(y - 7),
+                              static_cast<lv_coord_t>(content.x1 - 4), static_cast<lv_coord_t>(y + 8)};
+        lv_draw_label(drawCtx, &lbl, &ta, buf, nullptr);
+    }
+}
+
+void drawPhaseMarker(lv_draw_ctx_t *drawCtx, const lv_area_t &content, const Palette &pal, lv_coord_t x, const char *name) {
+    lv_draw_line_dsc_t vline;
+    lv_draw_line_dsc_init(&vline);
+    vline.color = lv_color_hex(pal.lineStrong);
+    vline.width = 1;
+    vline.opa = LV_OPA_80;
+    vline.dash_width = 2;
+    vline.dash_gap = 4;
+    const lv_point_t top = {x, content.y1};
+    const lv_point_t bot = {x, content.y2};
+    lv_draw_line(drawCtx, &vline, &top, &bot);
+
+    if (name != nullptr && name[0] != '\0') {
+        lv_draw_label_dsc_t lbl;
+        lv_draw_label_dsc_init(&lbl);
+        lbl.font = &font_sg_12;
+        lbl.color = lv_color_hex(pal.fg2);
+        lbl.opa = LV_OPA_COVER;
+        const lv_area_t ta = {static_cast<lv_coord_t>(x + 5), static_cast<lv_coord_t>(content.y1 - 15),
+                              static_cast<lv_coord_t>(LV_MIN(content.x2, x + 92)), static_cast<lv_coord_t>(content.y1)};
+        if (ta.x2 > ta.x1 + 10)
+            lv_draw_label(drawCtx, &lbl, &ta, name, nullptr);
+    }
+}
+} // namespace
+
+// ---------------- ProfileChart8048 ----------------
+
+void ProfileChart8048::create(lv_obj_t *parent, lv_coord_t w, lv_coord_t h, const Palette &palette) {
+    pal = palette;
+    wrapper = makeBox(parent, w, h);
+
+    chart = lv_chart_create(wrapper);
+    styleBaseChart(chart, PROFILE_CHART_POINTS);
+    lv_obj_set_size(chart, w, h);
+
+    series[0] = lv_chart_add_series(chart, lv_color_hex(pal.copper), LV_CHART_AXIS_PRIMARY_Y);
+    series[1] = lv_chart_add_series(chart, lv_color_hex(pal.flow), LV_CHART_AXIS_PRIMARY_Y);
+    for (int i = 0; i < 2; i++) {
+        for (int j = 0; j < PROFILE_CHART_POINTS; j++)
+            points[i][j] = LV_CHART_POINT_NONE;
+        lv_chart_set_ext_y_array(chart, series[i], points[i]);
+    }
+
+    lv_obj_add_event_cb(chart, bgDrawCb, LV_EVENT_DRAW_MAIN_BEGIN, this);
+    lv_obj_add_event_cb(chart, partDrawCb, LV_EVENT_DRAW_PART_BEGIN, this);
+
+    simpleLabel = makeLabel(wrapper, "", &font_sg_14, pal.fg2);
+    lv_obj_center(simpleLabel);
+    lv_obj_add_flag(simpleLabel, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ProfileChart8048::setSize(lv_coord_t w, lv_coord_t h) {
+    if (wrapper)
+        lv_obj_set_size(wrapper, w, h);
+    if (chart)
+        lv_obj_set_size(chart, w, h);
+}
+
+void ProfileChart8048::applyTheme(const Palette &palette) {
+    pal = palette;
+    if (chart) {
+        lv_chart_set_series_color(chart, series[0], lv_color_hex(pal.copper));
+        lv_chart_set_series_color(chart, series[1], lv_color_hex(pal.flow));
+        lv_chart_refresh(chart);
+    }
+    if (simpleLabel)
+        lv_obj_set_style_text_color(simpleLabel, lv_color_hex(pal.fg2), 0);
+}
+
+void ProfileChart8048::render(const Profile &profile) {
+    if (chart == nullptr || simpleLabel == nullptr)
+        return;
+
+    if (profile.type != "pro" || profile.phases.empty()) {
+        lv_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(simpleLabel, LV_OBJ_FLAG_HIDDEN);
+        const int totalS = static_cast<int>(lroundf(profile.getTotalDuration()));
+        const unsigned phaseCnt = static_cast<unsigned>(profile.getPhaseCount());
+        char buf[48];
+        snprintf(buf, sizeof(buf), "%u %s · %d:%02d", phaseCnt, phaseCnt == 1 ? "phase" : "phases", totalS / 60,
+                 totalS % 60);
+        setTextIfChanged(simpleLabel, buf);
+        return;
+    }
+
+    lv_obj_clear_flag(chart, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(simpleLabel, LV_OBJ_FLAG_HIDDEN);
+
+    const float total = profile.getTotalDuration();
+    float pressure[PROFILE_CHART_POINTS] = {};
+    float flow[PROFILE_CHART_POINTS] = {};
+    bool pMarks[PROFILE_CHART_POINTS] = {};
+    phaseLabelCount = 0;
+    for (int i = 0; i < 4; i++) {
+        phasePointIdx[i] = -1;
+        phaseNames[i][0] = '\0';
+    }
+
+    bool phasePending = false;
+    char pendingName[18] = {};
+    int out = 0;
+    float maxVal = PROFILE_MIN_RANGE;
+
+    if (total > 0.0f) {
+        size_t phaseIdx = 0;
+        float time = 0.0f;
+        float phaseTime = 0.0f;
+        float curP = 0.0f, curF = 0.0f;
+        float startP = 0.0f, startF = 0.0f;
+        float effP = profile.phases[0].pumpAdvanced.pressure;
+        float effF = profile.phases[0].pumpAdvanced.flow;
+
+        while (phaseIdx < profile.phases.size() && out < PROFILE_CHART_POINTS) {
+            const Phase &phase = profile.phases[phaseIdx];
+            const bool simple = phase.pumpIsSimple;
+            const bool isPressure = !simple && phase.pumpAdvanced.target == PumpTarget::PUMP_TARGET_PRESSURE;
+            const float trans = phase.transition.duration > 0.0f ? phase.transition.duration : phase.duration;
+            const float alpha = trans > 0.0f ? applyEasing(phaseTime / trans, phase.transition.type) : 1.0f;
+            const float limP = simple ? 0.0f : phase.pumpAdvanced.pressure;
+            const float limF = simple ? 0.0f : phase.pumpAdvanced.flow;
+            curF = !simple && !isPressure ? startF + (effF - startF) * alpha : limF;
+            curP = isPressure ? startP + (effP - startP) * alpha : limP;
+
+            while (out < PROFILE_CHART_POINTS && time >= total * out / (PROFILE_CHART_POINTS - 1)) {
+                pressure[out] = LV_MAX(curP, 0.0f);
+                flow[out] = LV_MAX(curF, 0.0f);
+                pMarks[out] = phasePending;
+                if (phasePending && phaseLabelCount < 4) {
+                    phasePointIdx[phaseLabelCount] = out;
+                    snprintf(phaseNames[phaseLabelCount], sizeof(phaseNames[0]), "%s", pendingName);
+                    phaseLabelCount++;
+                }
+                phasePending = false;
+                maxVal = LV_MAX(maxVal, LV_MAX(pressure[out], flow[out]));
+                out++;
+            }
+            time += PROFILE_STEP;
+            phaseTime += PROFILE_STEP;
+            if (phaseTime >= phase.duration) {
+                phaseTime = 0.0f;
+                if (++phaseIdx < profile.phases.size()) {
+                    phasePending = true;
+                    snprintf(pendingName, sizeof(pendingName), "%s", profile.phases[phaseIdx].name.c_str());
+                    startF = curF;
+                    startP = curP;
+                    const PumpAdvanced &next = profile.phases[phaseIdx].pumpAdvanced;
+                    effF = next.flow == -1 ? curF : next.flow;
+                    effP = next.pressure == -1 ? curP : next.pressure;
+                }
+            }
+        }
+    }
+
+    yRange = growRange(PROFILE_MIN_RANGE, maxVal * 1.08f, 2.0f);
+    for (int i = 0; i < PROFILE_CHART_POINTS; i++) {
+        const bool valid = i < out;
+        const bool lastValid = out > 0 && i >= out;
+        const int src = lastValid ? out - 1 : i;
+        points[0][i] = (valid || lastValid) ? scaleY(pressure[src], yRange) : LV_CHART_POINT_NONE;
+        points[1][i] = (valid || lastValid) ? scaleY(flow[src], yRange) : LV_CHART_POINT_NONE;
+        phaseMarks[i] = valid && pMarks[i];
+    }
+    lv_chart_refresh(chart);
+}
+
+void ProfileChart8048::bgDrawCb(lv_event_t *e) {
+    auto *self = static_cast<ProfileChart8048 *>(lv_event_get_user_data(e));
+    if (self == nullptr)
+        return;
+    lv_obj_t *chart = lv_event_get_target(e);
+    lv_draw_ctx_t *drawCtx = lv_event_get_draw_ctx(e);
+    drawAxisAndGrid(chart, drawCtx, self->pal, self->yRange);
+
+    lv_area_t content;
+    lv_obj_get_content_coords(chart, &content);
+    const lv_coord_t w = lv_area_get_width(&content);
+    for (int k = 0; k < self->phaseLabelCount; k++) {
+        const int idx = self->phasePointIdx[k];
+        if (idx <= 0 || idx >= PROFILE_CHART_POINTS)
+            continue;
+        const lv_coord_t x = static_cast<lv_coord_t>(content.x1 + w * idx / (PROFILE_CHART_POINTS - 1));
+        drawPhaseMarker(drawCtx, content, self->pal, x, self->phaseNames[k]);
+    }
+}
+
+void ProfileChart8048::partDrawCb(lv_event_t *e) {
+    auto *dsc = lv_event_get_draw_part_dsc(e);
+    auto *self = static_cast<ProfileChart8048 *>(lv_event_get_user_data(e));
+    if (dsc == nullptr || self == nullptr || dsc->part != LV_PART_ITEMS || dsc->line_dsc == nullptr)
+        return;
+    const bool isFlow = dsc->sub_part_ptr == self->series[1];
+    dsc->line_dsc->width = isFlow ? 2 : 3;
+    dsc->line_dsc->dash_width = isFlow ? 5 : 0;
+    dsc->line_dsc->dash_gap = isFlow ? 3 : 0;
+    dsc->line_dsc->opa = isFlow ? LV_OPA_80 : LV_OPA_COVER;
+}
+
+// ---------------- ShotChart8048 ----------------
+
+void ShotChart8048::create(lv_obj_t *parent, lv_coord_t w, lv_coord_t h, const Palette &palette) {
+    pal = palette;
+    chart = lv_chart_create(parent);
+    styleBaseChart(chart, SHOT_CHART_POINTS);
+    lv_obj_set_size(chart, w, h);
+
+    series[SER_TARGET_PRESSURE] = lv_chart_add_series(chart, lv_color_hex(pal.copper), LV_CHART_AXIS_PRIMARY_Y);
+    series[SER_FLOW] = lv_chart_add_series(chart, lv_color_hex(pal.flow), LV_CHART_AXIS_PRIMARY_Y);
+    series[SER_PRESSURE] = lv_chart_add_series(chart, lv_color_hex(pal.copper), LV_CHART_AXIS_PRIMARY_Y);
+
+    for (int s = 0; s < SER_COUNT; s++) {
+        for (int j = 0; j < SHOT_CHART_POINTS; j++)
+            points[s][j] = LV_CHART_POINT_NONE;
+        lv_chart_set_ext_y_array(chart, series[s], points[s]);
+    }
+
+    lv_obj_add_event_cb(chart, bgDrawCb, LV_EVENT_DRAW_MAIN_BEGIN, this);
+    lv_obj_add_event_cb(chart, partDrawCb, LV_EVENT_DRAW_PART_BEGIN, this);
+    lv_obj_add_event_cb(chart, partDrawCb, LV_EVENT_DRAW_PART_END, this);
+
+    if (history == nullptr) {
+        history = static_cast<Sample *>(ps_malloc(SHOT_HISTORY_POINTS * sizeof(Sample)));
+        reset(12.0f);
+    } else {
+        render();
+    }
+}
+
+void ShotChart8048::applyTheme(const Palette &palette) {
+    pal = palette;
+    if (chart == nullptr)
+        return;
+    lv_chart_set_series_color(chart, series[SER_TARGET_PRESSURE], lv_color_hex(pal.copper));
+    lv_chart_set_series_color(chart, series[SER_FLOW], lv_color_hex(pal.flow));
+    lv_chart_set_series_color(chart, series[SER_PRESSURE], lv_color_hex(pal.copper));
+    lv_chart_refresh(chart);
+}
+
+void ShotChart8048::reset(float initialRange) {
+    lv_anim_del(this, zoomAnimCb);
+    historyStart = 0;
+    historyCount = 0;
+    pendingPhase = false;
+    pendingPhaseName[0] = '\0';
+    yRange = initialRange > 0.0f ? initialRange : 12.0f;
+    maxPressure = 0.0f;
+    flowSum = 0.0f;
+    flowSamples = 0;
+    zoom = 0.0f;
+    render();
+}
+
+void ShotChart8048::markPhase(const char *phaseName) {
+    pendingPhase = true;
+    snprintf(pendingPhaseName, sizeof(pendingPhaseName), "%s", phaseName ? phaseName : "");
+}
+
+void ShotChart8048::pushSample(float pressure, float targetPressure, float flow) {
+    if (history == nullptr)
+        return;
+    yRange = growRange(yRange, LV_MAX(LV_MAX(pressure, flow), targetPressure), 3.0f);
+    maxPressure = LV_MAX(maxPressure, pressure);
+    flowSum += flow;
+    flowSamples++;
+
+    if (historyCount == SHOT_HISTORY_POINTS) {
+        historyStart = (historyStart + 1) % SHOT_HISTORY_POINTS;
+        historyCount--;
+    }
+    Sample &dst = history[(historyStart + historyCount) % SHOT_HISTORY_POINTS];
+    dst.values[SER_TARGET_PRESSURE] = targetPressure > 0.0f ? targetPressure : NAN;
+    dst.values[SER_FLOW] = flow;
+    dst.values[SER_PRESSURE] = pressure;
+    dst.phaseStart = pendingPhase;
+    snprintf(dst.phaseName, sizeof(dst.phaseName), "%s", pendingPhase ? pendingPhaseName : "");
+    pendingPhase = false;
+    pendingPhaseName[0] = '\0';
+    historyCount++;
+    render();
+}
+
+void ShotChart8048::finishAndZoomOut() {
+    live = false;
+    lv_anim_del(this, zoomAnimCb);
+    if (historyCount <= SHOT_CHART_POINTS) {
+        zoom = 1.0f;
+        return;
+    }
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, this);
+    lv_anim_set_exec_cb(&a, zoomAnimCb);
+    lv_anim_set_values(&a, 0, ZOOM_ANIM_STEPS);
+    lv_anim_set_time(&a, ZOOM_ANIM_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_start(&a);
+}
+
+void ShotChart8048::zoomAnimCb(void *var, int32_t value) {
+    auto *self = static_cast<ShotChart8048 *>(var);
+    self->zoom = static_cast<float>(value) / ZOOM_ANIM_STEPS;
+    self->render();
+}
+
+void ShotChart8048::render() {
+    if (chart == nullptr)
+        return;
+    const int total = history != nullptr ? historyCount : 0;
+    const int count = LV_MIN(total, SHOT_CHART_POINTS);
+    const float windowStart = (total - count) * (1.0f - zoom);
+    const float step = count > 1 ? (total - 1 - windowStart) / (count - 1) : 0.0f;
+
+    int prev = -1;
+    for (int j = 0; j < SHOT_CHART_POINTS; j++) {
+        phaseMarks[j] = false;
+        visiblePhaseNames[j][0] = '\0';
+        if (j >= count) {
+            for (int s = 0; s < SER_COUNT; s++)
+                points[s][j] = LV_CHART_POINT_NONE;
+            continue;
+        }
+        const int pick = j == count - 1 ? total - 1 : static_cast<int>(lroundf(windowStart + j * step));
+        for (int k = prev < 0 ? pick : prev + 1; k <= pick; k++) {
+            const Sample &sk = history[(historyStart + k) % SHOT_HISTORY_POINTS];
+            if (sk.phaseStart) {
+                phaseMarks[j] = true;
+                snprintf(visiblePhaseNames[j], sizeof(visiblePhaseNames[0]), "%s", sk.phaseName);
+            }
+        }
+        prev = pick;
+        const Sample &sm = history[(historyStart + pick) % SHOT_HISTORY_POINTS];
+        for (int s = 0; s < SER_COUNT; s++) {
+            points[s][j] = std::isnan(sm.values[s]) ? LV_CHART_POINT_NONE : scaleY(sm.values[s], yRange);
+        }
+    }
+    pointCount = static_cast<uint16_t>(count);
+    lv_chart_refresh(chart);
+}
+
+void ShotChart8048::bgDrawCb(lv_event_t *e) {
+    auto *self = static_cast<ShotChart8048 *>(lv_event_get_user_data(e));
+    if (self == nullptr)
+        return;
+    lv_obj_t *chart = lv_event_get_target(e);
+    lv_draw_ctx_t *drawCtx = lv_event_get_draw_ctx(e);
+    drawAxisAndGrid(chart, drawCtx, self->pal, self->yRange);
+
+    lv_area_t content;
+    lv_obj_get_content_coords(chart, &content);
+    const lv_coord_t w = lv_area_get_width(&content);
+    for (int j = 1; j < self->pointCount; j++) {
+        if (!self->phaseMarks[j])
+            continue;
+        const lv_coord_t x = static_cast<lv_coord_t>(content.x1 + w * j / (SHOT_CHART_POINTS - 1));
+        drawPhaseMarker(drawCtx, content, self->pal, x, self->visiblePhaseNames[j]);
+    }
+}
+
+void ShotChart8048::partDrawCb(lv_event_t *e) {
+    auto *dsc = lv_event_get_draw_part_dsc(e);
+    auto *self = static_cast<ShotChart8048 *>(lv_event_get_user_data(e));
+    if (dsc == nullptr || self == nullptr || dsc->part != LV_PART_ITEMS || dsc->line_dsc == nullptr ||
+        dsc->sub_part_ptr == nullptr)
+        return;
+
+    int idx = -1;
+    for (int s = 0; s < SER_COUNT; s++) {
+        if (self->series[s] == dsc->sub_part_ptr) {
+            idx = s;
+            break;
+        }
+    }
+    if (idx < 0)
+        return;
+
+    if (lv_event_get_code(e) == LV_EVENT_DRAW_PART_BEGIN) {
+        if (idx == SER_TARGET_PRESSURE) {
+            dsc->line_dsc->width = 1;
+            dsc->line_dsc->dash_width = 4;
+            dsc->line_dsc->dash_gap = 4;
+            dsc->line_dsc->opa = LV_OPA_40;
+        } else if (idx == SER_FLOW) {
+            dsc->line_dsc->width = 2;
+            dsc->line_dsc->dash_width = 6;
+            dsc->line_dsc->dash_gap = 3;
+            dsc->line_dsc->opa = LV_OPA_90;
+        } else {
+            dsc->line_dsc->width = 3;
+            dsc->line_dsc->dash_width = 0;
+            dsc->line_dsc->dash_gap = 0;
+            dsc->line_dsc->opa = LV_OPA_COVER;
+        }
+        return;
+    }
+
+    // Endpoint dots on actual Pressure and Flow traces
+    if (idx == SER_TARGET_PRESSURE || dsc->p2 == nullptr || self->pointCount < 2 ||
+        dsc->id != static_cast<uint32_t>(self->pointCount - 2))
+        return;
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init(&dot);
+    dot.radius = LV_RADIUS_CIRCLE;
+    dot.bg_color = dsc->line_dsc->color;
+    dot.bg_opa = LV_OPA_COVER;
+    const lv_area_t area = {static_cast<lv_coord_t>(dsc->p2->x - DOT_RADIUS),
+                            static_cast<lv_coord_t>(dsc->p2->y - DOT_RADIUS),
+                            static_cast<lv_coord_t>(dsc->p2->x + DOT_RADIUS),
+                            static_cast<lv_coord_t>(dsc->p2->y + DOT_RADIUS)};
+    lv_draw_rect(dsc->draw_ctx, &dot, &area);
+}
+
+} // namespace ui8048

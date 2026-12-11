@@ -75,7 +75,7 @@ void Controller::setup() {
     pluginManager = new PluginManager();
     warnings.setup(this);
 #ifndef GAGGIMATE_HEADLESS
-    ui = new DefaultUI(this, driver, pluginManager);
+    ui = new DisplayUI(this, driver, pluginManager);
 #endif
     if (driver->supportsSDCard() && driver->installSDCard()) {
         sdcard = true;

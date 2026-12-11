@@ -602,7 +602,11 @@ class Settings {
     Property<int> standbyBrightnessTimeout{registry, "standby_bt", 60000}; // 60 seconds default
     Property<int> wifiApTimeout{registry, "wifi_apt", DEFAULT_WIFI_AP_TIMEOUT_MS};
     Property<int> themeMode{registry, "theme", 0};
+#ifdef GM_UI_LANDSCAPE_8048
+    Property<int> statusDisplayMode{registry, "sdm", STATUS_DISPLAY_CHART};
+#else
     Property<int> statusDisplayMode{registry, "sdm", STATUS_DISPLAY_PROGRESS};
+#endif
 
     // Warning levels (WarningLevel)
     Property<int> warnWaterLevel{registry, "wl_water", WARNING_LEVEL_WARN};

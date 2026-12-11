@@ -1,0 +1,1752 @@
+#include "Sunton8048UI.h"
+
+#include <WiFi.h>
+#include <cmath>
+#include <cstdio>
+#include <display/core/Controller.h>
+#include <display/core/process/BrewProcess.h>
+#include <display/core/process/Process.h>
+#include <display/plugins/SmartDosePlugin.h>
+#include <version.h>
+
+#include "esp_sntp.h"
+
+namespace {
+constexpr lv_coord_t SCREEN_W = 800;
+constexpr lv_coord_t SCREEN_H = 480;
+constexpr lv_coord_t RAIL_W = 68;
+constexpr lv_coord_t WORK_W = SCREEN_W - RAIL_W - 1; // 731
+constexpr lv_coord_t TOPBAR_H = 42;
+constexpr lv_coord_t CONTENT_H = SCREEN_H - TOPBAR_H - 1; // 437
+
+void formatDuration(unsigned long ms, char *buf, size_t len) {
+    const unsigned long secs = ms / 1000UL;
+    snprintf(buf, len, "%lu:%02lu", secs / 60UL, secs % 60UL);
+}
+
+void formatClock(const Settings &settings, char *buf, size_t len) {
+    buf[0] = '\0';
+    struct tm ti{};
+    if (getLocalTime(&ti, 5)) {
+        strftime(buf, len, settings.isClock24hFormat() ? "%H:%M" : "%I:%M %p", &ti);
+        if (!settings.isClock24hFormat() && buf[0] == '0')
+            buf[0] = ' ';
+    } else {
+        snprintf(buf, len, "--:--");
+    }
+}
+
+void styleUnderlineTab(lv_obj_t *btn, bool active, const ui8048::Palette &pal) {
+    if (btn == nullptr)
+        return;
+    lv_obj_set_style_border_side(btn, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(btn, active ? 2 : 0, 0);
+    lv_obj_set_style_border_color(btn, lv_color_hex(pal.copper), 0);
+    if (lv_obj_get_child_cnt(btn) > 0) {
+        lv_obj_set_style_text_color(lv_obj_get_child(btn, 0), lv_color_hex(active ? pal.fg : pal.fg3), 0);
+    }
+}
+
+lv_obj_t *makeUnderlineTab(lv_obj_t *parent, const char *text, const ui8048::Palette &pal) {
+    lv_obj_t *btn = lv_btn_create(parent);
+    lv_obj_remove_style_all(btn);
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(btn, LV_SIZE_CONTENT, 24);
+    lv_obj_set_style_pad_hor(btn, 2, 0);
+    lv_obj_set_style_pad_bottom(btn, 3, 0);
+    lv_obj_set_ext_click_area(btn, 8);
+    lv_obj_t *lbl = ui8048::makeLabel(btn, text, &font_sg_12, pal.fg3);
+    lv_obj_center(lbl);
+    return btn;
+}
+} // namespace
+
+void Sunton8048UI::buildAllScreens() {
+    dividers.clear();
+    buildStandbyScreen();
+    buildWelcomeScreen();
+    buildWorkspaceShell();
+    applyThemeToWidgets();
+}
+
+// =========================================================================
+// Standby Screen (800 x 480 full screen)
+// =========================================================================
+void Sunton8048UI::buildStandbyScreen() {
+    standbyScreen = lv_obj_create(nullptr);
+    ui8048::resetContainer(standbyScreen);
+    lv_obj_set_size(standbyScreen, SCREEN_W, SCREEN_H);
+    lv_obj_set_style_bg_color(standbyScreen, lv_color_hex(pal.bg), 0);
+    lv_obj_set_style_bg_opa(standbyScreen, LV_OPA_COVER, 0);
+    lv_obj_add_flag(standbyScreen, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(
+        standbyScreen, [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onWakeup(); },
+        LV_EVENT_CLICKED, this);
+
+    // Top row: wordmark left, icons right
+    lv_obj_t *top = ui8048::makeFlexRow(standbyScreen, SCREEN_W - 76, 28, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    lv_obj_align(top, LV_ALIGN_TOP_MID, 0, 28);
+    lv_obj_clear_flag(top, LV_OBJ_FLAG_CLICKABLE);
+
+    standbyBrand = ui8048::makeLabel(top, "GAGGIMATE", &font_mono_12, pal.fg3);
+    lv_obj_set_style_text_letter_space(standbyBrand, 3, 0);
+
+    lv_obj_t *icons = ui8048::makeFlexRow(top, LV_SIZE_CONTENT, 24, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 14);
+    lv_obj_clear_flag(icons, LV_OBJ_FLAG_CLICKABLE);
+    standbyUpdateIcon = ui8048::makeLabel(icons, ui8048::icons::UPDATE, &font_icons_15, pal.copper);
+    lv_obj_add_flag(standbyUpdateIcon, LV_OBJ_FLAG_HIDDEN);
+    standbyLinkIcon = ui8048::makeLabel(icons, ui8048::icons::LINK, &font_icons_15, pal.fg3);
+    standbyWifiIcon = ui8048::makeLabel(icons, ui8048::icons::WIFI_ON, &font_icons_15, pal.fg3);
+
+    // Center: museum-grade 112px light mono clock + quiet info + conditional error
+    lv_obj_t *center = ui8048::makeFlexCol(standbyScreen, SCREEN_W - 80, LV_SIZE_CONTENT, LV_FLEX_ALIGN_CENTER,
+                                           LV_FLEX_ALIGN_CENTER, 14);
+    lv_obj_align(center, LV_ALIGN_CENTER, 0, -6);
+    lv_obj_clear_flag(center, LV_OBJ_FLAG_CLICKABLE);
+
+    standbyClock = ui8048::makeLabel(center, "--:--", &font_mono_112, pal.fg);
+    standbySub = ui8048::makeLabel(center, "", &font_mono_12, pal.fg2);
+    standbyError = ui8048::makeLabel(center, "", &font_sg_14, pal.copper);
+    lv_obj_add_flag(standbyError, LV_OBJ_FLAG_HIDDEN);
+
+    // Bottom: whisper-quiet cue
+    standbyHint = ui8048::makeLabel(standbyScreen, "Tap to wake", &font_sg_12, pal.fg3);
+    lv_obj_align(standbyHint, LV_ALIGN_BOTTOM_MID, 0, -28);
+}
+
+// =========================================================================
+// Welcome Screen (800 x 480 full screen)
+// =========================================================================
+void Sunton8048UI::buildWelcomeScreen() {
+    welcomeScreen = lv_obj_create(nullptr);
+    ui8048::resetContainer(welcomeScreen);
+    lv_obj_set_size(welcomeScreen, SCREEN_W, SCREEN_H);
+    lv_obj_set_style_bg_color(welcomeScreen, lv_color_hex(pal.bg), 0);
+    lv_obj_set_style_bg_opa(welcomeScreen, LV_OPA_COVER, 0);
+    lv_obj_set_flex_flow(welcomeScreen, LV_FLEX_FLOW_ROW);
+
+    // Left: setup instructions + network details + Continue pill
+    lv_obj_t *left = ui8048::makeFlexCol(welcomeScreen, 483, SCREEN_H, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(left, 38, 0);
+    lv_obj_set_style_pad_ver(left, 38, 0);
+
+    lv_obj_t *topBlock = ui8048::makeFlexCol(left, 407, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 12);
+    welcomeBrand = ui8048::makeLabel(topBlock, "GAGGIMATE", &font_mono_12, pal.fg3);
+    lv_obj_set_style_text_letter_space(welcomeBrand, 3, 0);
+
+    welcomeTitle = ui8048::makeLabel(topBlock, "Connect to Wi-Fi", &font_sg_30, pal.fg);
+    lv_obj_set_style_pad_top(welcomeTitle, 8, 0);
+
+    welcomeDesc = ui8048::makeLabel(topBlock, "Scan the QR code to join the setup network and open the web interface.",
+                                    &font_sg_14, pal.fg2);
+    lv_obj_set_width(welcomeDesc, 390);
+    lv_label_set_long_mode(welcomeDesc, LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *kvWrap = ui8048::makeFlexCol(topBlock, 390, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 0);
+    lv_obj_set_style_pad_top(kvWrap, 14, 0);
+    dividers.push_back(ui8048::makeHLine(kvWrap, 390, pal.line));
+
+    lv_obj_t *r1 = ui8048::makeFlexRow(kvWrap, 390, 44, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    welcomeNetKey = ui8048::makeLabel(r1, "Network", &font_sg_12, pal.fg2);
+    welcomeNetVal = ui8048::makeLabel(r1, "GaggiMate", &font_sg_14, pal.fg);
+    dividers.push_back(ui8048::makeHLine(kvWrap, 390, pal.line));
+
+    lv_obj_t *r2 = ui8048::makeFlexRow(kvWrap, 390, 44, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    welcomeUrlKey = ui8048::makeLabel(r2, "URL", &font_sg_12, pal.fg2);
+    welcomeUrlVal = ui8048::makeLabel(r2, "http://4.4.4.1/", &font_mono_16, pal.press);
+
+    welcomeContinueBtn =
+        ui8048::makePillButton(left, 184, 48, nullptr, "Continue", &font_sg_16, ui8048::PillVariant::Copper, pal);
+    lv_obj_add_event_cb(
+        welcomeContinueBtn.btn,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onWelcomeContinue(); },
+        LV_EVENT_CLICKED, this);
+
+    dividers.push_back(ui8048::makeVLine(welcomeScreen, SCREEN_H, pal.line));
+
+    // Right: QR code
+    lv_obj_t *right = ui8048::makeFlexCol(welcomeScreen, 316, SCREEN_H, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 14);
+    welcomeQrBox = ui8048::makeBox(right, 222, 222);
+    lv_obj_set_style_bg_color(welcomeQrBox, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(welcomeQrBox, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(welcomeQrBox, 10, 0);
+    welcomeQr = lv_qrcode_create(welcomeQrBox, 198, lv_color_hex(0x11100F), lv_color_hex(0xFFFFFF));
+    lv_obj_center(welcomeQr);
+    welcomeQrCaption = ui8048::makeLabel(right, "GaggiMate", &font_mono_12, pal.fg2);
+}
+
+// =========================================================================
+// Persistent Workspace Shell (Left Rail 68px + Topbar 42px + Page Stack)
+// =========================================================================
+void Sunton8048UI::buildWorkspaceShell() {
+    workspaceScreen = lv_obj_create(nullptr);
+    ui8048::resetContainer(workspaceScreen);
+    lv_obj_set_size(workspaceScreen, SCREEN_W, SCREEN_H);
+    lv_obj_set_style_bg_color(workspaceScreen, lv_color_hex(pal.bg), 0);
+    lv_obj_set_style_bg_opa(workspaceScreen, LV_OPA_COVER, 0);
+    lv_obj_set_flex_flow(workspaceScreen, LV_FLEX_FLOW_ROW);
+
+    // 1. Left Slim Navigation Rail (68 x 480)
+    lv_obj_t *rail = ui8048::makeFlexCol(workspaceScreen, RAIL_W, SCREEN_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_ver(rail, 6, 0);
+
+    struct NavDef {
+        Screen8048 screen;
+        const char *icon;
+        const char *label;
+        bool util;
+    };
+    const NavDef defs[7] = {
+        {Screen8048::Brew, ui8048::icons::BREW, "Brew", false},
+        {Screen8048::Profiles, ui8048::icons::PROFILES, "Profiles", false},
+        {Screen8048::Steam, ui8048::icons::STEAM, "Steam", false},
+        {Screen8048::Water, ui8048::icons::WATER, "Water", false},
+        {Screen8048::Grind, ui8048::icons::GRIND, "Grind", false},
+        {Screen8048::Info, ui8048::icons::INFO, "Info", true},
+        {Screen8048::Standby, ui8048::icons::POWER, "Standby", true},
+    };
+
+    for (int i = 0; i < 7; i++) {
+        if (i == 5) {
+            lv_obj_t *spacer = ui8048::makeBox(rail, RAIL_W, 1);
+            lv_obj_set_flex_grow(spacer, 1);
+            lv_obj_t *sepWrap = ui8048::makeFlexCol(rail, RAIL_W, 9, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            dividers.push_back(ui8048::makeHLine(sepWrap, 36, pal.line));
+        }
+        lv_obj_t *btn = lv_btn_create(rail);
+        lv_obj_remove_style_all(btn);
+        lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(btn, RAIL_W, defs[i].util ? 48 : 56);
+        lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_row(btn, 4, 0);
+        lv_obj_set_style_border_side(btn, LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_border_width(btn, 0, 0);
+        lv_obj_set_style_bg_color(btn, lv_color_hex(pal.bgAct), LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
+
+        lv_obj_t *ico = ui8048::makeLabel(btn, defs[i].icon, &font_icons_18, pal.fg3);
+        lv_obj_t *lbl = ui8048::makeLabel(btn, defs[i].label, &font_sg_12, pal.fg3);
+
+        navItems[i] = {defs[i].screen, btn, ico, lbl};
+        lv_obj_set_user_data(btn, reinterpret_cast<void *>(static_cast<uintptr_t>(defs[i].screen)));
+        lv_obj_add_event_cb(
+            btn,
+            [](lv_event_t *e) {
+                auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+                auto target = static_cast<Screen8048>(
+                    reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_target(e))));
+                ui->onSelectNav(target);
+            },
+            LV_EVENT_CLICKED, this);
+    }
+
+    dividers.push_back(ui8048::makeVLine(workspaceScreen, SCREEN_H, pal.line));
+
+    // 2. Right Workspace Column (731 x 480)
+    lv_obj_t *workCol = ui8048::makeFlexCol(workspaceScreen, WORK_W, SCREEN_H);
+
+    // Topbar (731 x 42)
+    lv_obj_t *topbar = ui8048::makeFlexRow(workCol, WORK_W, TOPBAR_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 12);
+    lv_obj_set_style_pad_hor(topbar, 22, 0);
+
+    topbarProfileLabel = ui8048::makeLabel(topbar, "", &font_mono_12, pal.fg2);
+    lv_label_set_long_mode(topbarProfileLabel, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(topbarProfileLabel, 210, 0);
+
+    // Warning pill — hidden when no warnings are active (Rule 3)
+    topbarWarnPill = ui8048::makeFlexRow(topbar, LV_SIZE_CONTENT, 24, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 6);
+    lv_obj_set_style_radius(topbarWarnPill, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(topbarWarnPill, lv_color_hex(pal.warnBg), 0);
+    lv_obj_set_style_bg_opa(topbarWarnPill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(topbarWarnPill, 1, 0);
+    lv_obj_set_style_border_color(topbarWarnPill, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_pad_hor(topbarWarnPill, 10, 0);
+    topbarWarnIcon = ui8048::makeLabel(topbarWarnPill, ui8048::icons::WARN, &font_icons_15, pal.copper);
+    topbarWarnText = ui8048::makeLabel(topbarWarnPill, "", &font_sg_12, pal.copper);
+    lv_label_set_long_mode(topbarWarnText, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_max_width(topbarWarnText, 260, 0);
+    lv_obj_add_flag(topbarWarnPill, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *tbSpacer = ui8048::makeBox(topbar, 1, 1);
+    lv_obj_set_flex_grow(tbSpacer, 1);
+
+    topbarTelemetry = ui8048::makeLabel(topbar, "", &font_mono_12, pal.fg);
+    topbarUpdateIcon = ui8048::makeLabel(topbar, ui8048::icons::UPDATE, &font_icons_15, pal.copper);
+    lv_obj_add_flag(topbarUpdateIcon, LV_OBJ_FLAG_HIDDEN);
+    topbarLinkIcon = ui8048::makeLabel(topbar, ui8048::icons::LINK, &font_icons_15, pal.fg2);
+    topbarWifiIcon = ui8048::makeLabel(topbar, ui8048::icons::WIFI_ON, &font_icons_15, pal.fg2);
+    topbarClock = ui8048::makeLabel(topbar, "--:--", &font_mono_12, pal.fg);
+
+    dividers.push_back(ui8048::makeHLine(workCol, WORK_W, pal.line));
+
+    // Content Page Stack (731 x 437)
+    lv_obj_t *stack = ui8048::makeBox(workCol, WORK_W, CONTENT_H);
+    buildBrewPage(stack);
+    buildStatusPage(stack);
+    buildProfilesPage(stack);
+    buildSteamPage(stack);
+    buildWaterPage(stack);
+    buildGrindPage(stack);
+    buildInfoPage(stack);
+    buildConfirmModal(workspaceScreen);
+}
+
+// =========================================================================
+// Brew Page (731 x 437)
+// - Upper 304px: Left twin 240° arc gauges (182px) + Right enlarged curve (548px)
+// - Lower 132px: Compact Temp/Yield steppers (426px) + Flush & Brew pills (304px)
+// =========================================================================
+void Sunton8048UI::buildBrewPage(lv_obj_t *parent) {
+    brewPage = ui8048::makeFlexCol(parent, WORK_W, CONTENT_H);
+
+    // Upper Hero Band (731 x 304)
+    lv_obj_t *upper = ui8048::makeFlexRow(brewPage, WORK_W, 304, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+
+    // Left Gauge Column (182 x 304)
+    lv_obj_t *gaugeCol = ui8048::makeFlexCol(upper, 182, 304, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER);
+    brewBoilerGauge.create(gaugeCol, 136, 20.0f, 110.0f, "°C", "Boiler", ui8048::ArcGauge::Accent::Copper, pal);
+    brewGaugeDivider = ui8048::makeHLine(gaugeCol, 120, pal.line);
+    dividers.push_back(brewGaugeDivider);
+    brewPressureGauge.create(gaugeCol, 136, 0.0f, 12.0f, "bar", "Pressure", ui8048::ArcGauge::Accent::Press, pal);
+
+    dividers.push_back(ui8048::makeVLine(upper, 304, pal.line));
+
+    // Right Enlarged Profile Curve Stage (548 x 304)
+    lv_obj_t *curveStage = ui8048::makeFlexCol(upper, 548, 304);
+
+    // Clickable Profile Header (548 x 44) -> opens Profiles
+    brewProfileHeader = ui8048::makeFlexRow(curveStage, 548, 44, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, 8);
+    lv_obj_set_style_pad_hor(brewProfileHeader, 22, 0);
+    lv_obj_set_style_pad_top(brewProfileHeader, 6, 0);
+    lv_obj_add_flag(brewProfileHeader, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(
+        brewProfileHeader,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onSelectNav(Screen8048::Profiles); },
+        LV_EVENT_CLICKED, this);
+
+    lv_obj_t *titleLeft = ui8048::makeFlexRow(brewProfileHeader, LV_SIZE_CONTENT, 32, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 10);
+    lv_obj_clear_flag(titleLeft, LV_OBJ_FLAG_CLICKABLE);
+    brewProfileName = ui8048::makeLabel(titleLeft, "Profile", &font_sg_22, pal.fg);
+    lv_label_set_long_mode(brewProfileName, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(brewProfileName, 300, 0);
+    brewProfileMeta = ui8048::makeLabel(titleLeft, "", &font_mono_12, pal.fg2);
+
+    lv_obj_t *titleRight = ui8048::makeFlexRow(brewProfileHeader, LV_SIZE_CONTENT, 24, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 4);
+    lv_obj_clear_flag(titleRight, LV_OBJ_FLAG_CLICKABLE);
+    brewProfileLink = ui8048::makeLabel(titleRight, "Profiles", &font_sg_12, pal.fg2);
+    brewProfileChev = ui8048::makeLabel(titleRight, ui8048::icons::CHEVRON_R, &font_icons_15, pal.fg2);
+
+    // Minimal curve legend (right-aligned, hidden on non-pro profiles)
+    brewLegendRow = ui8048::makeFlexRow(curveStage, 548, 16, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, 14);
+    lv_obj_set_style_pad_right(brewLegendRow, 22, 0);
+    lv_obj_t *l1 = ui8048::makeFlexRow(brewLegendRow, LV_SIZE_CONTENT, 14, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 5);
+    brewLegendPressLine = ui8048::makeBox(l1, 12, 2);
+    lv_obj_set_style_bg_color(brewLegendPressLine, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_bg_opa(brewLegendPressLine, LV_OPA_COVER, 0);
+    brewLegendPressText = ui8048::makeLabel(l1, "Pressure (bar)", &font_sg_12, pal.fg2);
+
+    lv_obj_t *l2 = ui8048::makeFlexRow(brewLegendRow, LV_SIZE_CONTENT, 14, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 5);
+    brewLegendFlowLine = ui8048::makeBox(l2, 12, 2);
+    lv_obj_set_style_bg_color(brewLegendFlowLine, lv_color_hex(pal.flow), 0);
+    lv_obj_set_style_bg_opa(brewLegendFlowLine, LV_OPA_COVER, 0);
+    brewLegendFlowText = ui8048::makeLabel(l2, "Flow (ml/s)", &font_sg_12, pal.fg2);
+
+    // Enlarged Profile Curve (504 x 198, expands to 504 x 242 when scale strip hidden)
+    lv_obj_t *chartWrap = ui8048::makeFlexCol(curveStage, 548, LV_SIZE_CONTENT, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_grow(chartWrap, 1);
+    brewProfileChart.create(chartWrap, 504, 194, pal);
+
+    // Dynamic Scale / SmartDose Strip (44px tall, hidden when no scale/SmartDose)
+    brewScaleDivider = ui8048::makeHLine(curveStage, 548, pal.line);
+    dividers.push_back(brewScaleDivider);
+    brewScaleRow = ui8048::makeFlexRow(curveStage, 548, 43, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(brewScaleRow, 22, 0);
+
+    lv_obj_t *scaleLeft = ui8048::makeFlexRow(brewScaleRow, LV_SIZE_CONTENT, 30, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 8);
+    brewScaleKey = ui8048::makeLabel(scaleLeft, "Scale", &font_sg_12, pal.fg2);
+    brewScaleVal = ui8048::makeLabel(scaleLeft, "0.0 g", &font_mono_16, pal.fg);
+    brewScaleMode = ui8048::makeLabel(scaleLeft, "", &font_sg_12, pal.fg3);
+
+    lv_obj_t *scaleRight = ui8048::makeFlexRow(brewScaleRow, LV_SIZE_CONTENT, 30, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 8);
+    brewSetDoseBtn = ui8048::makePillButton(scaleRight, 86, 28, nullptr, "Set Dose", &font_sg_12, ui8048::PillVariant::Outline, pal);
+    lv_obj_set_ext_click_area(brewSetDoseBtn.btn, 6);
+    lv_obj_add_event_cb(
+        brewSetDoseBtn.btn,
+        [](lv_event_t *e) {
+            SmartDose.setDose();
+            static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    brewTareBtn = ui8048::makePillButton(scaleRight, 62, 28, nullptr, "Tare", &font_sg_12, ui8048::PillVariant::Outline, pal);
+    lv_obj_set_ext_click_area(brewTareBtn.btn, 6);
+    lv_obj_add_event_cb(
+        brewTareBtn.btn,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onTareAll(); },
+        LV_EVENT_CLICKED, this);
+
+    dividers.push_back(ui8048::makeHLine(brewPage, WORK_W, pal.line));
+
+    // Compact Lower Control Strip (731 x 132)
+    lv_obj_t *lower = ui8048::makeFlexRow(brewPage, WORK_W, 132, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER);
+
+    // Compact Temp & Yield Adjust Zone (426 x 132)
+    lv_obj_t *adjCol = ui8048::makeFlexCol(lower, 426, 132, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 12);
+    lv_obj_set_style_pad_hor(adjCol, 20, 0);
+
+    // Sub-row 1: Weight|Time tabs left, Quick Adjust or Save/Save New/Reset right
+    lv_obj_t *adjTop = ui8048::makeFlexRow(adjCol, 386, 28, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *tabs = ui8048::makeFlexRow(adjTop, LV_SIZE_CONTENT, 24, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 12);
+    brewModeWeightTab = makeUnderlineTab(tabs, "Weight", pal);
+    brewModeTimeTab = makeUnderlineTab(tabs, "Time", pal);
+    lv_obj_add_event_cb(
+        brewModeWeightTab,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->profileManager == nullptr || !ui->controller->isVolumetricAvailable())
+                return;
+            Profile &prof = ui->profileManager->getSelectedProfile();
+            if (!prof.isVolumetric() && !prof.phases.empty()) {
+                Phase *dst = nullptr;
+                for (auto &phase : prof.phases) {
+                    if (phase.phase == PhaseType::PHASE_TYPE_BREW)
+                        dst = &phase;
+                }
+                if (dst == nullptr)
+                    dst = &prof.phases.back();
+                Target t{};
+                t.type = TargetType::TARGET_TYPE_VOLUMETRIC;
+                t.operator_ = TargetOperator::GTE;
+                t.value = ui->lastBrewVolumetricTarget > 1.0f ? ui->lastBrewVolumetricTarget : 36.0f;
+                dst->targets.push_back(t);
+                ui->markProfileDirty();
+            }
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        brewModeTimeTab,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->profileManager == nullptr)
+                return;
+            Profile &prof = ui->profileManager->getSelectedProfile();
+            if (prof.isVolumetric()) {
+                const float curVol = prof.getTotalVolume();
+                if (curVol >= 1.0f)
+                    ui->lastBrewVolumetricTarget = curVol;
+                ui->controller->onVolumetricDelete();
+                ui->markProfileDirty();
+            }
+        },
+        LV_EVENT_CLICKED, this);
+
+    brewAdjustHint = ui8048::makeLabel(adjTop, "Quick Adjust", &font_sg_12, pal.fg2);
+
+    brewDirtyRow = ui8048::makeFlexRow(adjTop, LV_SIZE_CONTENT, 26, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 6);
+    brewSaveBtn = ui8048::makePillButton(brewDirtyRow, 56, 26, nullptr, "Save", &font_sg_12, ui8048::PillVariant::Ink, pal);
+    brewSaveNewBtn = ui8048::makePillButton(brewDirtyRow, 80, 26, nullptr, "Save New", &font_sg_12, ui8048::PillVariant::Outline, pal);
+    brewResetBtn = ui8048::makePillButton(brewDirtyRow, 58, 26, nullptr, "Reset", &font_sg_12, ui8048::PillVariant::Outline, pal);
+    lv_obj_add_flag(brewDirtyRow, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_add_event_cb(
+        brewSaveBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->onProfileSave();
+            ui->markProfileClean();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        brewSaveNewBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->onProfileSaveAsNew();
+            ui->markProfileClean();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        brewResetBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->profileManager)
+                ui->profileManager->selectProfile(ui->profileManager->getSelectedProfile().id);
+            ui->markProfileClean();
+        },
+        LV_EVENT_CLICKED, this);
+
+    // Sub-row 2: Compact Temp & Yield steppers
+    lv_obj_t *steppers = ui8048::makeFlexRow(adjCol, 386, 54, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *tempBox = ui8048::makeFlexRow(steppers, 174, 50, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    brewTempDec = ui8048::makeCircleStepper(tempBox, 38, "−", pal, 10);
+    lv_obj_t *tempMid = ui8048::makeFlexCol(tempBox, LV_SIZE_CONTENT, LV_SIZE_CONTENT, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 1);
+    brewTempKey = ui8048::makeLabel(tempMid, "Temp", &font_sg_12, pal.fg2);
+    brewTempVal = ui8048::makeLabel(tempMid, "93°", &font_mono_22, pal.fg);
+    brewTempInc = ui8048::makeCircleStepper(tempBox, 38, "+", pal, 10);
+
+    dividers.push_back(ui8048::makeVLine(steppers, 34, pal.line));
+
+    lv_obj_t *tgtBox = ui8048::makeFlexRow(steppers, 174, 50, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    brewTargetDec = ui8048::makeCircleStepper(tgtBox, 38, "−", pal, 10);
+    lv_obj_t *tgtMid = ui8048::makeFlexCol(tgtBox, LV_SIZE_CONTENT, LV_SIZE_CONTENT, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 1);
+    brewTargetKey = ui8048::makeLabel(tgtMid, "Yield", &font_sg_12, pal.fg2);
+    brewTargetVal = ui8048::makeLabel(tgtMid, "36g", &font_mono_22, pal.fg);
+    brewTargetInc = ui8048::makeCircleStepper(tgtBox, 38, "+", pal, 10);
+
+    lv_obj_add_event_cb(
+        brewTempDec,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->lowerTemp();
+            ui->markProfileDirty();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        brewTempInc,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->raiseTemp();
+            ui->markProfileDirty();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        brewTargetDec,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->profileManager != nullptr) {
+                const Profile &prof = ui->profileManager->getSelectedProfile();
+                if (ui->controller->isVolumetricAvailable() && prof.isVolumetric() && prof.getTotalVolume() <= 1.0f)
+                    return;
+            }
+            ui->controller->lowerBrewTarget();
+            ui->markProfileDirty();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        brewTargetInc,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->raiseBrewTarget();
+            ui->markProfileDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    dividers.push_back(ui8048::makeVLine(lower, 132, pal.line));
+
+    // Right Capsule Actions: Flush + Brew (304 x 132)
+    lv_obj_t *actRow = ui8048::makeFlexRow(lower, 304, 132, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 10);
+    lv_obj_set_style_pad_hor(actRow, 20, 0);
+
+    brewFlushBtn = ui8048::makePillButton(actRow, 108, 56, ui8048::icons::WATER, "Flush", &font_sg_14, ui8048::PillVariant::Outline, pal);
+    lv_obj_add_event_cb(
+        brewFlushBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->onFlush();
+            ui->touchFlushHeld = true;
+        },
+        LV_EVENT_PRESSED, this);
+
+    brewStartBtn = ui8048::makePillButton(actRow, 146, 56, ui8048::icons::PLAY, "Brew", &font_sg_16, ui8048::PillVariant::Copper, pal);
+    lv_obj_add_event_cb(
+        brewStartBtn.btn,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->controller->activate(); },
+        LV_EVENT_SHORT_CLICKED, this);
+}
+
+// =========================================================================
+// Status Page (731 x 437) — Style 1 Full-Width Curve + Capsule Stop/Done
+// =========================================================================
+void Sunton8048UI::buildStatusPage(lv_obj_t *parent) {
+    statusPage = ui8048::makeBox(parent, WORK_W, CONTENT_H);
+    lv_obj_add_flag(statusPage, LV_OBJ_FLAG_HIDDEN);
+
+    // --- Chart View ---
+    statusChartContainer = ui8048::makeFlexCol(statusPage, WORK_W, CONTENT_H);
+
+    lv_obj_t *hdr = ui8048::makeFlexRow(statusChartContainer, WORK_W, 58, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(hdr, 24, 0);
+
+    lv_obj_t *hdrL = ui8048::makeFlexRow(hdr, LV_SIZE_CONTENT, 32, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 12);
+    statusPhaseLabel = ui8048::makeLabel(hdrL, "Brewing", &font_sg_22, pal.fg);
+    statusProfileLabel = ui8048::makeLabel(hdrL, "", &font_sg_12, pal.fg2);
+    lv_label_set_long_mode(statusProfileLabel, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(statusProfileLabel, 210, 0);
+
+    lv_obj_t *hdrR = ui8048::makeFlexRow(hdr, LV_SIZE_CONTENT, 44, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 24);
+    statusTimerLabel = ui8048::makeLabel(hdrR, "0:00", &font_mono_36, pal.fg);
+    lv_obj_t *yieldGrp = ui8048::makeFlexRow(hdrR, LV_SIZE_CONTENT, 40, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 4);
+    statusYieldLabel = ui8048::makeLabel(yieldGrp, "0.0", &font_mono_36, pal.copper);
+    statusYieldTargetLabel = ui8048::makeLabel(yieldGrp, "/ 36g", &font_mono_16, pal.fg2);
+
+    // Razor 2px progress hairline
+    statusProgressTrack = ui8048::makeBox(statusChartContainer, WORK_W, 2);
+    lv_obj_set_style_bg_color(statusProgressTrack, lv_color_hex(pal.line), 0);
+    lv_obj_set_style_bg_opa(statusProgressTrack, LV_OPA_COVER, 0);
+    statusProgressFill = ui8048::makeBox(statusProgressTrack, 0, 2);
+    lv_obj_set_style_bg_color(statusProgressFill, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_bg_opa(statusProgressFill, LV_OPA_COVER, 0);
+
+    // Full-width Live Chart (684 x 284)
+    lv_obj_t *chartWrap = ui8048::makeFlexCol(statusChartContainer, WORK_W, 300, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    statusShotChart.create(chartWrap, 684, 282, pal);
+
+    dividers.push_back(ui8048::makeHLine(statusChartContainer, WORK_W, pal.line));
+
+    // Bottom 4-column telemetry + Capsule Stop/Done (731 x 76)
+    lv_obj_t *bot = ui8048::makeFlexRow(statusChartContainer, WORK_W, 76, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, 16);
+    lv_obj_set_style_pad_hor(bot, 24, 0);
+
+    lv_obj_t *stats = ui8048::makeFlexRow(bot, 505, 56, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+
+    auto makeStatCol = [&](const char *title, uint32_t barColor, lv_obj_t **outKey, lv_obj_t **outVal, lv_obj_t **outBar) {
+        lv_obj_t *col = ui8048::makeFlexCol(stats, 118, 52, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 4);
+        lv_obj_t *kRow = ui8048::makeFlexRow(col, LV_SIZE_CONTENT, 14, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 6);
+        if (outBar) {
+            *outBar = ui8048::makeBox(kRow, 12, 2);
+            lv_obj_set_style_bg_color(*outBar, lv_color_hex(barColor), 0);
+            lv_obj_set_style_bg_opa(*outBar, LV_OPA_COVER, 0);
+        }
+        *outKey = ui8048::makeLabel(kRow, title, &font_sg_12, pal.fg2);
+        *outVal = ui8048::makeLabel(col, "--", &font_mono_22, pal.fg);
+    };
+    makeStatCol("Pressure", pal.copper, &statusStatPressKey, &statusStatPressVal, &statusStatPressBar);
+    makeStatCol("Flow", pal.flow, &statusStatFlowKey, &statusStatFlowVal, &statusStatFlowBar);
+    makeStatCol("Temp", 0, &statusStatTempKey, &statusStatTempVal, nullptr);
+    makeStatCol("Weight", 0, &statusStatWeightKey, &statusStatWeightVal, nullptr);
+
+    statusActionBtn = ui8048::makePillButton(bot, 158, 48, ui8048::icons::STOP, "Stop", &font_sg_16, ui8048::PillVariant::Danger, pal);
+    lv_obj_add_event_cb(
+        statusActionBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->controller->isActive()) {
+                ui->controller->deactivate();
+            } else {
+                ui->controller->deactivate();
+                ui->controller->clear();
+            }
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    // --- Progress View (Alternative when progress mode is selected in settings) ---
+    statusProgContainer = ui8048::makeFlexCol(statusPage, WORK_W, CONTENT_H);
+    lv_obj_add_flag(statusProgContainer, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *progBody = ui8048::makeFlexCol(statusProgContainer, WORK_W, 360, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(progBody, 28, 0);
+
+    lv_obj_t *pHdr = ui8048::makeFlexRow(progBody, WORK_W - 56, 36, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    statusProgPhase = ui8048::makeLabel(pHdr, "Brewing", &font_sg_22, pal.fg);
+    statusProgProfile = ui8048::makeLabel(pHdr, "", &font_sg_14, pal.fg2);
+
+    statusProgBar = lv_bar_create(progBody);
+    lv_obj_set_size(statusProgBar, WORK_W - 56, 8);
+    lv_bar_set_range(statusProgBar, 0, 100);
+    lv_obj_set_style_radius(statusProgBar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_radius(statusProgBar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(statusProgBar, lv_color_hex(pal.bgAct), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(statusProgBar, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(statusProgBar, lv_color_hex(pal.copper), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(statusProgBar, LV_OPA_COVER, LV_PART_INDICATOR);
+
+    lv_obj_t *pGrid = ui8048::makeFlexRow(progBody, WORK_W - 56, 110, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *g1 = ui8048::makeFlexCol(pGrid, 200, 96, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 6);
+    statusProgTimeKey = ui8048::makeLabel(g1, "Time", &font_sg_12, pal.fg2);
+    statusProgTimeVal = ui8048::makeLabel(g1, "0:00", &font_mono_48, pal.fg);
+
+    dividers.push_back(ui8048::makeVLine(pGrid, 64, pal.line));
+
+    lv_obj_t *g2 = ui8048::makeFlexCol(pGrid, 210, 96, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 6);
+    statusProgYieldKey = ui8048::makeLabel(g2, "Yield", &font_sg_12, pal.fg2);
+    statusProgYieldVal = ui8048::makeLabel(g2, "0.0g", &font_mono_48, pal.copper);
+
+    dividers.push_back(ui8048::makeVLine(pGrid, 64, pal.line));
+
+    lv_obj_t *g3 = ui8048::makeFlexCol(pGrid, 190, 96, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 6);
+    statusProgPressKey = ui8048::makeLabel(g3, "Pressure / Flow", &font_sg_12, pal.fg2);
+    statusProgPressVal = ui8048::makeLabel(g3, "0.0 bar", &font_mono_22, pal.press);
+    statusProgFlowVal = ui8048::makeLabel(g3, "0.0 ml/s", &font_mono_22, pal.flow);
+
+    dividers.push_back(ui8048::makeHLine(statusProgContainer, WORK_W, pal.line));
+
+    lv_obj_t *pFoot = ui8048::makeFlexRow(statusProgContainer, WORK_W, 76, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_hor(pFoot, 28, 0);
+    statusProgActionBtn = ui8048::makePillButton(pFoot, 184, 48, ui8048::icons::STOP, "Stop", &font_sg_16, ui8048::PillVariant::Danger, pal);
+    lv_obj_add_event_cb(
+        statusProgActionBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->controller->isActive()) {
+                ui->controller->deactivate();
+            } else {
+                ui->controller->deactivate();
+                ui->controller->clear();
+            }
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+}
+
+// =========================================================================
+// Profiles Page (731 x 437) — Master-Detail List + Large Curve Preview
+// =========================================================================
+void Sunton8048UI::buildProfilesPage(lv_obj_t *parent) {
+    profilesPage = ui8048::makeFlexRow(parent, WORK_W, CONTENT_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(profilesPage, LV_OBJ_FLAG_HIDDEN);
+
+    // Left scrollable list (242 x 437)
+    profilesList = ui8048::makeFlexCol(profilesPage, 242, CONTENT_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 0);
+    lv_obj_add_flag(profilesList, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(profilesList, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(profilesList, LV_SCROLLBAR_MODE_AUTO);
+
+    dividers.push_back(ui8048::makeVLine(profilesPage, CONTENT_H, pal.line));
+
+    // Right Detail Pane (488 x 437)
+    lv_obj_t *detail = ui8048::makeFlexCol(profilesPage, 488, CONTENT_H, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(detail, 24, 0);
+    lv_obj_set_style_pad_ver(detail, 20, 0);
+
+    lv_obj_t *top = ui8048::makeFlexCol(detail, 440, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 10);
+    profileDetailName = ui8048::makeLabel(top, "", &font_sg_22, pal.fg);
+    lv_label_set_long_mode(profileDetailName, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(profileDetailName, 440);
+
+    dividers.push_back(ui8048::makeHLine(top, 440, pal.line));
+    profileDetailMeta = ui8048::makeLabel(top, "", &font_mono_12, pal.fg2);
+    dividers.push_back(ui8048::makeHLine(top, 440, pal.line));
+
+    profileDetailChart.create(top, 440, 206, pal);
+
+    profileLoadBtn = ui8048::makePillButton(detail, 440, 48, nullptr, "Load Profile", &font_sg_16, ui8048::PillVariant::Copper, pal);
+    lv_obj_add_event_cb(
+        profileLoadBtn.btn,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onProfileLoadClicked(); },
+        LV_EVENT_CLICKED, this);
+}
+
+// =========================================================================
+// Steam Page (731 x 437)
+// =========================================================================
+void Sunton8048UI::buildSteamPage(lv_obj_t *parent) {
+    steamPage = ui8048::makeFlexRow(parent, WORK_W, CONTENT_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(steamPage, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *left = ui8048::makeFlexCol(steamPage, 466, CONTENT_H, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 14);
+    steamGauge.create(left, 236, 20.0f, 160.0f, "°C", "Steam Boiler", ui8048::ArcGauge::Accent::Copper, pal);
+    steamStatusLabel = ui8048::makeLabel(left, "Heating", &font_sg_12, pal.fg2);
+
+    dividers.push_back(ui8048::makeVLine(steamPage, CONTENT_H, pal.line));
+
+    lv_obj_t *right = ui8048::makeFlexCol(steamPage, 264, CONTENT_H, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(right, 24, 0);
+    lv_obj_set_style_pad_ver(right, 28, 0);
+
+    lv_obj_t *tGrp = ui8048::makeFlexCol(right, 216, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 16);
+    steamTargetKey = ui8048::makeLabel(tGrp, "Target Temperature", &font_sg_12, pal.fg2);
+    lv_obj_t *sRow = ui8048::makeFlexRow(tGrp, 216, 52, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    steamDecBtn = ui8048::makeCircleStepper(sRow, 48, "−", pal, 10);
+    steamTargetVal = ui8048::makeLabel(sRow, "145°", &font_mono_36, pal.fg);
+    steamIncBtn = ui8048::makeCircleStepper(sRow, 48, "+", pal, 10);
+
+    lv_obj_add_event_cb(
+        steamDecBtn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->dualBoiler)
+                ui->controller->lowerSteamTemp();
+            else
+                ui->controller->lowerTemp();
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        steamIncBtn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->dualBoiler)
+                ui->controller->raiseSteamTemp();
+            else
+                ui->controller->raiseTemp();
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    steamToggleBtn = ui8048::makePillButton(right, 216, 56, ui8048::icons::STEAM, "Turn Off", &font_sg_16, ui8048::PillVariant::Copper, pal);
+    lv_obj_add_event_cb(
+        steamToggleBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->dualBoiler) {
+                ui->controller->toggleSteamHeater();
+                ui->markDirty();
+            }
+        },
+        LV_EVENT_CLICKED, this);
+}
+
+// =========================================================================
+// Water Page (731 x 437)
+// =========================================================================
+void Sunton8048UI::buildWaterPage(lv_obj_t *parent) {
+    waterPage = ui8048::makeFlexRow(parent, WORK_W, CONTENT_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(waterPage, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *left = ui8048::makeFlexCol(waterPage, 466, CONTENT_H, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 14);
+    waterGauge.create(left, 236, 20.0f, 100.0f, "°C", "Hot Water", ui8048::ArcGauge::Accent::Press, pal);
+    waterStatusLabel = ui8048::makeLabel(left, "Idle", &font_sg_12, pal.fg2);
+
+    dividers.push_back(ui8048::makeVLine(waterPage, CONTENT_H, pal.line));
+
+    lv_obj_t *right = ui8048::makeFlexCol(waterPage, 264, CONTENT_H, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(right, 24, 0);
+    lv_obj_set_style_pad_ver(right, 28, 0);
+
+    lv_obj_t *tGrp = ui8048::makeFlexCol(right, 216, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 16);
+    waterTargetKey = ui8048::makeLabel(tGrp, "Target Temperature", &font_sg_12, pal.fg2);
+    lv_obj_t *wRow = ui8048::makeFlexRow(tGrp, 216, 52, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    waterDecBtn = ui8048::makeCircleStepper(wRow, 48, "−", pal, 10);
+    waterTargetVal = ui8048::makeLabel(wRow, "88°", &font_mono_36, pal.fg);
+    waterIncBtn = ui8048::makeCircleStepper(wRow, 48, "+", pal, 10);
+
+    lv_obj_add_event_cb(
+        waterDecBtn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->lowerTemp();
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        waterIncBtn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->raiseTemp();
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    waterActionBtn = ui8048::makePillButton(right, 216, 56, ui8048::icons::WATER, "Dispense", &font_sg_16, ui8048::PillVariant::Copper, pal);
+    lv_obj_add_event_cb(
+        waterActionBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            if (ui->dualBoiler) {
+                ui->controller->toggleWaterValve();
+            } else {
+                ui->controller->isActive() ? ui->controller->deactivate() : ui->controller->activate();
+            }
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+}
+
+// =========================================================================
+// Grind Page (731 x 437)
+// =========================================================================
+void Sunton8048UI::buildGrindPage(lv_obj_t *parent) {
+    grindPage = ui8048::makeFlexRow(parent, WORK_W, CONTENT_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(grindPage, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *left = ui8048::makeFlexCol(grindPage, 466, CONTENT_H, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(left, 28, 0);
+    lv_obj_set_style_pad_ver(left, 24, 0);
+
+    lv_obj_t *top = ui8048::makeFlexRow(left, 410, 26, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    grindTitle = ui8048::makeLabel(top, "Grind", &font_sg_12, pal.fg2);
+    lv_obj_t *gTabs = ui8048::makeFlexRow(top, LV_SIZE_CONTENT, 24, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 12);
+    grindModeWeightTab = makeUnderlineTab(gTabs, "Weight", pal);
+    grindModeTimeTab = makeUnderlineTab(gTabs, "Time", pal);
+    lv_obj_add_event_cb(
+        grindModeWeightTab,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->getSettings().setVolumetricTarget(true);
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        grindModeTimeTab,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->getSettings().setVolumetricTarget(false);
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    lv_obj_t *mid = ui8048::makeFlexCol(left, 410, LV_SIZE_CONTENT, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 10);
+    grindHeroVal = ui8048::makeLabel(mid, "18.0g", &font_mono_72, pal.fg);
+    grindScaleVal = ui8048::makeLabel(mid, "Scale 0.0 g", &font_mono_12, pal.fg2);
+
+    lv_obj_t *botWrap = ui8048::makeFlexCol(left, 410, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 14);
+    dividers.push_back(ui8048::makeHLine(botWrap, 410, pal.line));
+    lv_obj_t *gRow = ui8048::makeFlexRow(botWrap, 410, 52, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER);
+    grindDecBtn = ui8048::makeCircleStepper(gRow, 48, "−", pal, 10);
+    grindAdjustKey = ui8048::makeLabel(gRow, "Dose", &font_sg_12, pal.fg2);
+    grindIncBtn = ui8048::makeCircleStepper(gRow, 48, "+", pal, 10);
+
+    lv_obj_add_event_cb(
+        grindDecBtn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->lowerGrindTarget();
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        grindIncBtn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->raiseGrindTarget();
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    dividers.push_back(ui8048::makeVLine(grindPage, CONTENT_H, pal.line));
+
+    lv_obj_t *right = ui8048::makeFlexCol(grindPage, 264, CONTENT_H, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, 12);
+    lv_obj_set_style_pad_hor(right, 24, 0);
+    lv_obj_set_style_pad_ver(right, 28, 0);
+
+    grindActionBtn = ui8048::makePillButton(right, 216, 60, ui8048::icons::GRIND, "Grind", &font_sg_16, ui8048::PillVariant::Copper, pal);
+    lv_obj_add_event_cb(
+        grindActionBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->controller->isGrindActive() ? ui->controller->deactivateGrind() : ui->controller->activateGrind();
+            ui->markDirty();
+        },
+        LV_EVENT_CLICKED, this);
+
+    grindTareBtn = ui8048::makePillButton(right, 216, 48, nullptr, "Tare", &font_sg_14, ui8048::PillVariant::Outline, pal);
+    lv_obj_add_event_cb(
+        grindTareBtn.btn,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onTareAll(); },
+        LV_EVENT_CLICKED, this);
+}
+
+// =========================================================================
+// Info Page (731 x 437)
+// =========================================================================
+void Sunton8048UI::buildInfoPage(lv_obj_t *parent) {
+    infoPage = ui8048::makeFlexRow(parent, WORK_W, CONTENT_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(infoPage, LV_OBJ_FLAG_HIDDEN);
+
+    lv_obj_t *left = ui8048::makeFlexCol(infoPage, 442, CONTENT_H, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 0);
+    lv_obj_set_style_pad_hor(left, 28, 0);
+
+    auto addRow = [&](const char *k, const lv_font_t *vFont, uint32_t vCol, lv_obj_t **outK, lv_obj_t **outV,
+                      bool bottomDiv) -> lv_obj_t * {
+        lv_obj_t *row = ui8048::makeFlexRow(left, 386, 48, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, 12);
+        *outK = ui8048::makeLabel(row, k, &font_sg_12, pal.fg2);
+        *outV = ui8048::makeLabel(row, "--", vFont, vCol);
+        lv_label_set_long_mode(*outV, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_max_width(*outV, 290, 0);
+        lv_obj_set_style_text_align(*outV, LV_TEXT_ALIGN_RIGHT, 0);
+        if (bottomDiv)
+            dividers.push_back(ui8048::makeHLine(left, 386, pal.line));
+        return row;
+    };
+
+    addRow("Wi-Fi", &font_sg_14, pal.fg, &infoWifiKey, &infoWifiVal, true);
+    addRow("Web UI", &font_mono_12, pal.press, &infoUrlKey, &infoUrlVal, true);
+    addRow("Display", &font_mono_12, pal.fg, &infoDisplayKey, &infoDisplayVal, true);
+    addRow("Controller", &font_mono_12, pal.fg, &infoControllerKey, &infoControllerVal, true);
+    infoUpdateRow = addRow("Update", &font_sg_14, pal.copper, &infoUpdateKey, &infoUpdateVal, false);
+    lv_obj_add_flag(infoUpdateRow, LV_OBJ_FLAG_HIDDEN);
+
+    dividers.push_back(ui8048::makeVLine(infoPage, CONTENT_H, pal.line));
+
+    lv_obj_t *right = ui8048::makeFlexCol(infoPage, 288, CONTENT_H, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 14);
+    infoQrBox = ui8048::makeBox(right, 204, 204);
+    lv_obj_set_style_bg_color(infoQrBox, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(infoQrBox, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(infoQrBox, 10, 0);
+    infoQr = lv_qrcode_create(infoQrBox, 180, lv_color_hex(0x11100F), lv_color_hex(0xFFFFFF));
+    lv_obj_center(infoQr);
+    infoQrCaption = ui8048::makeLabel(right, "", &font_mono_12, pal.fg2);
+}
+
+// =========================================================================
+// Brew Confirm Modal Overlay (on workspaceScreen)
+// =========================================================================
+void Sunton8048UI::buildConfirmModal(lv_obj_t *parent) {
+    confirmBackdrop = ui8048::makeBox(parent, SCREEN_W, SCREEN_H);
+    lv_obj_add_flag(confirmBackdrop, LV_OBJ_FLAG_FLOATING | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(confirmBackdrop, 0, 0);
+    lv_obj_set_style_bg_color(confirmBackdrop, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(confirmBackdrop, LV_OPA_70, 0);
+    lv_obj_add_flag(confirmBackdrop, LV_OBJ_FLAG_HIDDEN);
+
+    confirmDialog = ui8048::makeFlexCol(confirmBackdrop, 420, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, 16);
+    lv_obj_center(confirmDialog);
+    lv_obj_set_style_bg_color(confirmDialog, lv_color_hex(pal.bg), 0);
+    lv_obj_set_style_bg_opa(confirmDialog, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(confirmDialog, 1, 0);
+    lv_obj_set_style_border_color(confirmDialog, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_radius(confirmDialog, 14, 0);
+    lv_obj_set_style_pad_all(confirmDialog, 24, 0);
+
+    lv_obj_t *hdr = ui8048::makeFlexRow(confirmDialog, 372, 24, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 8);
+    confirmIcon = ui8048::makeLabel(hdr, ui8048::icons::WARN, &font_icons_15, pal.copper);
+    confirmTitle = ui8048::makeLabel(hdr, "Active Warnings", &font_sg_16, pal.copper);
+
+    confirmMessage = ui8048::makeLabel(confirmDialog, "Start brew with active warnings?", &font_sg_14, pal.fg2);
+    lv_obj_set_width(confirmMessage, 372);
+    lv_label_set_long_mode(confirmMessage, LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *btns = ui8048::makeFlexRow(confirmDialog, 372, 46, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, 10);
+    confirmCancelBtn = ui8048::makePillButton(btns, 180, 44, nullptr, "Cancel", &font_sg_14, ui8048::PillVariant::Outline, pal);
+    confirmProceedBtn = ui8048::makePillButton(btns, 180, 44, nullptr, "Brew Anyway", &font_sg_14, ui8048::PillVariant::Copper, pal);
+
+    lv_obj_add_event_cb(
+        confirmCancelBtn.btn,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->controller->cancelBrewConfirm(); },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        confirmProceedBtn.btn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            ui->setBrewConfirmVisible(false);
+            ui->controller->activate(true);
+        },
+        LV_EVENT_CLICKED, this);
+}
+
+// =========================================================================
+// Live Theme Re-Application (Dark / Light)
+// =========================================================================
+void Sunton8048UI::applyThemeToWidgets() {
+    auto bgColor = lv_color_hex(pal.bg);
+    for (lv_obj_t *scr : {standbyScreen, welcomeScreen, workspaceScreen}) {
+        if (scr)
+            lv_obj_set_style_bg_color(scr, bgColor, 0);
+    }
+    for (lv_obj_t *div : dividers) {
+        if (div)
+            lv_obj_set_style_bg_color(div, lv_color_hex(pal.line), 0);
+    }
+
+    // Standby
+    lv_obj_set_style_text_color(standbyBrand, lv_color_hex(pal.fg3), 0);
+    lv_obj_set_style_text_color(standbyClock, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(standbySub, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(standbyError, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(standbyHint, lv_color_hex(pal.fg3), 0);
+
+    // Welcome
+    lv_obj_set_style_text_color(welcomeBrand, lv_color_hex(pal.fg3), 0);
+    lv_obj_set_style_text_color(welcomeTitle, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(welcomeDesc, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(welcomeNetKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(welcomeNetVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(welcomeUrlKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(welcomeUrlVal, lv_color_hex(pal.press), 0);
+    lv_obj_set_style_text_color(welcomeQrCaption, lv_color_hex(pal.fg2), 0);
+    ui8048::applyPillStyle(welcomeContinueBtn, pal);
+
+    // Topbar
+    lv_obj_set_style_text_color(topbarProfileLabel, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_bg_color(topbarWarnPill, lv_color_hex(pal.warnBg), 0);
+    lv_obj_set_style_border_color(topbarWarnPill, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(topbarWarnIcon, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(topbarWarnText, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(topbarTelemetry, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(topbarUpdateIcon, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(topbarClock, lv_color_hex(pal.fg), 0);
+
+    // Brew
+    brewBoilerGauge.applyTheme(pal);
+    brewPressureGauge.applyTheme(pal);
+    brewProfileChart.applyTheme(pal);
+    lv_obj_set_style_text_color(brewProfileName, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(brewProfileMeta, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(brewProfileLink, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(brewProfileChev, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_bg_color(brewLegendPressLine, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(brewLegendPressText, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_bg_color(brewLegendFlowLine, lv_color_hex(pal.flow), 0);
+    lv_obj_set_style_text_color(brewLegendFlowText, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(brewScaleKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(brewScaleVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(brewScaleMode, lv_color_hex(pal.fg3), 0);
+    lv_obj_set_style_text_color(brewAdjustHint, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(brewTempKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(brewTempVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(brewTargetKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(brewTargetVal, lv_color_hex(pal.fg), 0);
+    ui8048::styleCircleStepper(brewTempDec, pal);
+    ui8048::styleCircleStepper(brewTempInc, pal);
+    ui8048::styleCircleStepper(brewTargetDec, pal);
+    ui8048::styleCircleStepper(brewTargetInc, pal);
+    ui8048::applyPillStyle(brewSetDoseBtn, pal);
+    ui8048::applyPillStyle(brewTareBtn, pal);
+    ui8048::applyPillStyle(brewSaveBtn, pal);
+    ui8048::applyPillStyle(brewSaveNewBtn, pal);
+    ui8048::applyPillStyle(brewResetBtn, pal);
+    ui8048::applyPillStyle(brewFlushBtn, pal);
+    ui8048::applyPillStyle(brewStartBtn, pal);
+
+    // Status
+    statusShotChart.applyTheme(pal);
+    lv_obj_set_style_text_color(statusPhaseLabel, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(statusProfileLabel, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusTimerLabel, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(statusYieldLabel, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(statusYieldTargetLabel, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_bg_color(statusProgressTrack, lv_color_hex(pal.line), 0);
+    lv_obj_set_style_bg_color(statusProgressFill, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_bg_color(statusStatPressBar, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(statusStatPressKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusStatPressVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_bg_color(statusStatFlowBar, lv_color_hex(pal.flow), 0);
+    lv_obj_set_style_text_color(statusStatFlowKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusStatFlowVal, lv_color_hex(pal.flow), 0);
+    lv_obj_set_style_text_color(statusStatTempKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusStatTempVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(statusStatWeightKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusStatWeightVal, lv_color_hex(pal.fg), 0);
+    ui8048::applyPillStyle(statusActionBtn, pal);
+
+    lv_obj_set_style_text_color(statusProgPhase, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(statusProgProfile, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_bg_color(statusProgBar, lv_color_hex(pal.bgAct), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(statusProgBar, lv_color_hex(pal.copper), LV_PART_INDICATOR);
+    lv_obj_set_style_text_color(statusProgTimeKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusProgTimeVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(statusProgYieldKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusProgYieldVal, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(statusProgPressKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(statusProgPressVal, lv_color_hex(pal.press), 0);
+    lv_obj_set_style_text_color(statusProgFlowVal, lv_color_hex(pal.flow), 0);
+    ui8048::applyPillStyle(statusProgActionBtn, pal);
+
+    // Profiles
+    profileDetailChart.applyTheme(pal);
+    lv_obj_set_style_text_color(profileDetailName, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(profileDetailMeta, lv_color_hex(pal.fg2), 0);
+    ui8048::applyPillStyle(profileLoadBtn, pal);
+    renderedProfilesGen = -1; // force list restyle
+
+    // Steam / Water / Grind
+    steamGauge.applyTheme(pal);
+    lv_obj_set_style_text_color(steamStatusLabel, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(steamTargetKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(steamTargetVal, lv_color_hex(pal.fg), 0);
+    ui8048::styleCircleStepper(steamDecBtn, pal);
+    ui8048::styleCircleStepper(steamIncBtn, pal);
+    ui8048::applyPillStyle(steamToggleBtn, pal);
+
+    waterGauge.applyTheme(pal);
+    lv_obj_set_style_text_color(waterStatusLabel, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(waterTargetKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(waterTargetVal, lv_color_hex(pal.fg), 0);
+    ui8048::styleCircleStepper(waterDecBtn, pal);
+    ui8048::styleCircleStepper(waterIncBtn, pal);
+    ui8048::applyPillStyle(waterActionBtn, pal);
+
+    lv_obj_set_style_text_color(grindTitle, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(grindHeroVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(grindScaleVal, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(grindAdjustKey, lv_color_hex(pal.fg2), 0);
+    ui8048::styleCircleStepper(grindDecBtn, pal);
+    ui8048::styleCircleStepper(grindIncBtn, pal);
+    ui8048::applyPillStyle(grindActionBtn, pal);
+    ui8048::applyPillStyle(grindTareBtn, pal);
+
+    // Info
+    lv_obj_set_style_text_color(infoWifiKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(infoWifiVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(infoUrlKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(infoUrlVal, lv_color_hex(pal.press), 0);
+    lv_obj_set_style_text_color(infoDisplayKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(infoDisplayVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(infoControllerKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(infoControllerVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(infoUpdateKey, lv_color_hex(pal.fg2), 0);
+    lv_obj_set_style_text_color(infoUpdateVal, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(infoQrCaption, lv_color_hex(pal.fg2), 0);
+
+    // Confirm Modal
+    lv_obj_set_style_bg_color(confirmDialog, lv_color_hex(pal.bg), 0);
+    lv_obj_set_style_border_color(confirmDialog, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(confirmIcon, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(confirmTitle, lv_color_hex(pal.copper), 0);
+    lv_obj_set_style_text_color(confirmMessage, lv_color_hex(pal.fg2), 0);
+    ui8048::applyPillStyle(confirmCancelBtn, pal);
+    ui8048::applyPillStyle(confirmProceedBtn, pal);
+}
+
+// =========================================================================
+// Screen State Updaters
+// =========================================================================
+void Sunton8048UI::updateTopbarAndRail() {
+    // Left Rail active indicator & Grind visibility
+    for (int i = 0; i < 7; i++) {
+        NavItem &it = navItems[i];
+        if (it.screen == Screen8048::Grind) {
+            if (grindAvailable)
+                lv_obj_clear_flag(it.btn, LV_OBJ_FLAG_HIDDEN);
+            else
+                lv_obj_add_flag(it.btn, LV_OBJ_FLAG_HIDDEN);
+        }
+        const bool active =
+            (it.screen == Screen8048::Brew) ? (currentScreen == Screen8048::Brew || currentScreen == Screen8048::Status)
+                                           : (currentScreen == it.screen);
+        lv_obj_set_style_border_width(it.btn, active ? 2 : 0, 0);
+        lv_obj_set_style_border_color(it.btn, lv_color_hex(pal.copper), 0);
+        lv_obj_set_style_text_color(it.icon, lv_color_hex(active ? pal.fg : pal.fg3), 0);
+        lv_obj_set_style_text_color(it.label, lv_color_hex(active ? pal.fg : pal.fg3), 0);
+    }
+
+    // Topbar profile name
+    if (profileManager != nullptr) {
+        ui8048::setTextIfChanged(topbarProfileLabel, profileManager->getSelectedProfile().label.c_str());
+    }
+
+    // Topbar warning pill — ONLY visible when an actual warning is active; flatten newlines to " · " for single-line pill.
+    String warnLabels = controller->getWarnings().getLabels();
+    if (!warnLabels.isEmpty()) {
+        warnLabels.replace("\n", " · ");
+        lv_obj_clear_flag(topbarWarnPill, LV_OBJ_FLAG_HIDDEN);
+        ui8048::setTextIfChanged(topbarWarnText, warnLabels.c_str());
+    } else {
+        lv_obj_add_flag(topbarWarnPill, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    // Topbar compact telemetry (shown on non-Brew pages; Brew already has twin arc gauges)
+    if (currentScreen == Screen8048::Brew) {
+        lv_obj_add_flag(topbarTelemetry, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(topbarTelemetry, LV_OBJ_FLAG_HIDDEN);
+        char tbuf[32];
+        if (pressureAvailable)
+            snprintf(tbuf, sizeof(tbuf), "%.1f°C · %.1f bar", currentTemp, pressure);
+        else
+            snprintf(tbuf, sizeof(tbuf), "%.1f°C", currentTemp);
+        ui8048::setTextIfChanged(topbarTelemetry, tbuf);
+    }
+
+    // Status icons
+    if (updateAvailable)
+        lv_obj_clear_flag(topbarUpdateIcon, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(topbarUpdateIcon, LV_OBJ_FLAG_HIDDEN);
+
+    const bool ctrlConn = controller->getClientController()->isConnected();
+    ui8048::setTextIfChanged(topbarLinkIcon, ctrlConn ? ui8048::icons::LINK : ui8048::icons::UNLINK);
+    lv_obj_set_style_text_color(topbarLinkIcon, lv_color_hex(ctrlConn ? pal.fg2 : pal.copper), 0);
+
+    ui8048::setTextIfChanged(topbarWifiIcon, wifiConnected ? ui8048::icons::WIFI_ON : ui8048::icons::WIFI_DISCONNECTED);
+    lv_obj_set_style_text_color(topbarWifiIcon, lv_color_hex(wifiConnected ? pal.fg2 : pal.fg3), 0);
+
+    char clk[16];
+    formatClock(controller->getSettings(), clk, sizeof(clk));
+    ui8048::setTextIfChanged(topbarClock, clk);
+}
+
+void Sunton8048UI::updateStandbyScreen() {
+    char clk[16];
+    formatClock(controller->getSettings(), clk, sizeof(clk));
+    ui8048::setTextIfChanged(standbyClock, clk);
+
+    const bool ctrlConn = controller->getClientController()->isConnected();
+    ui8048::setTextIfChanged(standbyLinkIcon, ctrlConn ? ui8048::icons::LINK : ui8048::icons::UNLINK);
+    lv_obj_set_style_text_color(standbyLinkIcon, lv_color_hex(ctrlConn ? pal.fg3 : pal.copper), 0);
+    ui8048::setTextIfChanged(standbyWifiIcon, wifiConnected ? ui8048::icons::WIFI_ON : ui8048::icons::WIFI_DISCONNECTED);
+    lv_obj_set_style_text_color(standbyWifiIcon, lv_color_hex(wifiConnected ? pal.fg3 : pal.fg3), 0);
+    if (updateAvailable)
+        lv_obj_clear_flag(standbyUpdateIcon, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(standbyUpdateIcon, LV_OBJ_FLAG_HIDDEN);
+
+    char sub[64];
+    const char *profName = profileManager ? profileManager->getSelectedProfile().label.c_str() : "";
+    snprintf(sub, sizeof(sub), "%.1f°C · %s", currentTemp, profName);
+    ui8048::setTextIfChanged(standbySub, sub);
+
+    const bool hasErr = controller->getSystemState() != SYSTEM_READY;
+    if (hasErr) {
+        lv_obj_clear_flag(standbyError, LV_OBJ_FLAG_HIDDEN);
+        ui8048::setTextIfChanged(standbyError, controller->getSystemStateMessage().c_str());
+        lv_obj_add_flag(standbyHint, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(standbyError, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(standbyHint, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void Sunton8048UI::updateWelcomeScreen() {
+    const auto &settings = controller->getSettings();
+    const String net = apActive ? String("GaggiMate") : (wifiConnected ? settings.getWifiSsid() : String("GaggiMate"));
+    const String url = apActive ? String("http://4.4.4.1/") : ("http://" + WiFi.localIP().toString() + "/");
+    ui8048::setTextIfChanged(welcomeNetVal, net.c_str());
+    ui8048::setTextIfChanged(welcomeUrlVal, url.c_str());
+    updateAccessQrCode(welcomeQr, welcomeQrCaption);
+}
+
+void Sunton8048UI::updateBrewPage() {
+    if (profileManager == nullptr)
+        return;
+    const auto &settings = controller->getSettings();
+    const Profile &selected = profileManager->getSelectedProfile();
+
+    // Twin 240° Arc Gauges
+    char tVal[16], tCap[28];
+    snprintf(tVal, sizeof(tVal), "%.1f", currentTemp);
+    snprintf(tCap, sizeof(tCap), "Boiler · %.0f°C", targetTemp);
+    brewBoilerGauge.setValues(currentTemp, targetTemp, tVal, tCap);
+
+    if (pressureAvailable) {
+        lv_obj_clear_flag(brewGaugeDivider, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(brewPressureGauge.root(), LV_OBJ_FLAG_HIDDEN);
+        const float maxP = settings.getPressureScaling() > 0 ? settings.getPressureScaling() : 12.0f;
+        brewPressureGauge.setRange(0.0f, maxP);
+        char pVal[16], pCap[28];
+        snprintf(pVal, sizeof(pVal), "%.1f", pressure);
+        snprintf(pCap, sizeof(pCap), "Pressure · %.0f bar", maxP);
+        brewPressureGauge.setValues(pressure, controller->getTargetPressure(), pVal, pCap);
+    } else {
+        lv_obj_add_flag(brewGaugeDivider, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(brewPressureGauge.root(), LV_OBJ_FLAG_HIDDEN);
+    }
+
+    // Profile header + enlarged curve
+    ui8048::setTextIfChanged(brewProfileName, selected.label.c_str());
+    char meta[40], dur[12];
+    formatDuration(static_cast<unsigned long>(selected.getTotalDuration() * 1000.0f), dur, sizeof(dur));
+    const unsigned phaseCnt = static_cast<unsigned>(selected.getPhaseCount());
+    snprintf(meta, sizeof(meta), "%u %s · %s", phaseCnt, phaseCnt == 1 ? "phase" : "phases", dur);
+    ui8048::setTextIfChanged(brewProfileMeta, meta);
+
+    if (selected.type == "pro" && !selected.phases.empty())
+        lv_obj_clear_flag(brewLegendRow, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_add_flag(brewLegendRow, LV_OBJ_FLAG_HIDDEN);
+
+    const float totalDur = selected.getTotalDuration();
+    if (selected.id != brewChartProfileId || profilesGeneration != brewChartProfileGen || fabsf(totalDur - brewChartDuration) >= 0.05f) {
+        brewChartProfileId = selected.id;
+        brewChartProfileGen = profilesGeneration;
+        brewChartDuration = totalDur;
+        brewProfileChart.render(selected);
+    }
+
+    // Dynamic Scale / SmartDose strip visibility
+    const auto dosing = SmartDose.getUIState();
+    const bool scaleHealthy = controller->isScaleSourceHealthy(controller->getEffectiveScaleSource());
+    const bool showScaleStrip = scaleHealthy || dosing.state != 0;
+
+    if (showScaleStrip != lastBrewScaleVisible) {
+        lastBrewScaleVisible = showScaleStrip;
+        if (showScaleStrip) {
+            lv_obj_clear_flag(brewScaleDivider, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(brewScaleRow, LV_OBJ_FLAG_HIDDEN);
+            brewProfileChart.setSize(504, 194);
+        } else {
+            lv_obj_add_flag(brewScaleDivider, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(brewScaleRow, LV_OBJ_FLAG_HIDDEN);
+            brewProfileChart.setSize(504, 238);
+        }
+    }
+
+    if (showScaleStrip) {
+        const float w = dosing.state != 0 ? dosing.weight : static_cast<float>(activeWeight);
+        char wbuf[20];
+        snprintf(wbuf, sizeof(wbuf), "%.1f g", w);
+        ui8048::setTextIfChanged(brewScaleVal, wbuf);
+
+        const char *modeStr = dosing.state == 1 ? "Cup" : (dosing.state == 2 ? "Manual" : (dosing.state == 3 ? "Portafilter" : ""));
+        ui8048::setTextIfChanged(brewScaleMode, modeStr);
+
+        if (dosing.available)
+            lv_obj_clear_flag(brewSetDoseBtn.btn, LV_OBJ_FLAG_HIDDEN);
+        else
+            lv_obj_add_flag(brewSetDoseBtn.btn, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    // Compact Temp & Target controls
+    const bool volAvail = controller->isVolumetricAvailable();
+    const bool isVol = volAvail && selected.isVolumetric();
+    if (volAvail) {
+        lv_obj_clear_flag(brewModeWeightTab, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(brewModeTimeTab, LV_OBJ_FLAG_HIDDEN);
+        styleUnderlineTab(brewModeWeightTab, isVol, pal);
+        styleUnderlineTab(brewModeTimeTab, !isVol, pal);
+    } else {
+        lv_obj_add_flag(brewModeWeightTab, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(brewModeTimeTab, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    if (profileDirty) {
+        lv_obj_add_flag(brewAdjustHint, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(brewDirtyRow, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(brewAdjustHint, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(brewDirtyRow, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    char tempStr[12];
+    snprintf(tempStr, sizeof(tempStr), "%.0f°", targetTemp);
+    ui8048::setTextIfChanged(brewTempVal, tempStr);
+
+    ui8048::setTextIfChanged(brewTargetKey, isVol ? "Yield" : "Time");
+    char tgtStr[16];
+    if (isVol) {
+        snprintf(tgtStr, sizeof(tgtStr), "%.0fg", selected.getTotalVolume());
+    } else {
+        formatDuration(static_cast<unsigned long>(selected.getTotalDuration() * 1000.0f), tgtStr, sizeof(tgtStr));
+    }
+    ui8048::setTextIfChanged(brewTargetVal, tgtStr);
+}
+
+void Sunton8048UI::updateStatusPage() {
+    if (profileManager == nullptr)
+        return;
+    const auto &settings = controller->getSettings();
+    const bool chartMode = settings.getStatusDisplayMode() == STATUS_DISPLAY_CHART && pressureAvailable && isChartShot();
+
+    if (chartMode) {
+        lv_obj_clear_flag(statusChartContainer, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(statusProgContainer, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(statusChartContainer, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(statusProgContainer, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    String phaseName = "Brewing";
+    String profName = profileManager->getSelectedProfile().label;
+    unsigned long elapsedMs = 0;
+    float curVol = 0.0f;
+    float tgtVol = profileManager->getSelectedProfile().getTotalVolume();
+    float progressPct = 0.0f;
+    bool active = false;
+    bool isVol = controller->isVolumetricAvailable() && profileManager->getSelectedProfile().isVolumetric();
+
+    {
+        std::lock_guard<std::recursive_mutex> guard(controller->getProcessLock());
+        Process *process = controller->getProcess();
+        if (process == nullptr)
+            process = controller->getLastProcess();
+        if (process != nullptr && process->getType() == MODE_BREW) {
+            auto *bp = static_cast<BrewProcess *>(process);
+            active = process->isActive();
+            profName = bp->profile.label;
+            curVol = static_cast<float>(bp->currentVolume);
+            tgtVol = static_cast<float>(bp->getBrewVolume());
+            isVol = bp->target == ProcessTarget::VOLUMETRIC;
+
+            if (active && !bp->profile.phases.empty() && bp->phaseIndex < bp->profile.phases.size()) {
+                phaseName = bp->currentPhase.name;
+            } else if (!active && settings.isDelayAdjust() && !process->isComplete()) {
+                phaseName = "Calibrating...";
+            } else {
+                phaseName = "Finished";
+            }
+
+            unsigned long now = ::millis();
+            if (!active && bp->finished > 0)
+                now = bp->finished;
+            elapsedMs = (bp->processStarted > 0 && now >= bp->processStarted) ? (now - bp->processStarted) : 0;
+
+            if (isVol && tgtVol > 0.0f) {
+                progressPct = LV_CLAMP(0.0f, curVol / tgtVol * 100.0f, 100.0f);
+            } else {
+                const unsigned long totalMs = bp->getTotalDuration();
+                progressPct = totalMs > 0 ? LV_CLAMP(0.0f, static_cast<float>(elapsedMs) / totalMs * 100.0f, 100.0f) : 0.0f;
+            }
+        }
+    }
+
+    char timeBuf[16], yBuf[16], yTgtBuf[20], pBuf[20], fBuf[20], tBuf[16], wBuf[16];
+    formatDuration(elapsedMs, timeBuf, sizeof(timeBuf));
+    snprintf(yBuf, sizeof(yBuf), "%.1f", curVol);
+    if (isVol && tgtVol > 0.0f)
+        snprintf(yTgtBuf, sizeof(yTgtBuf), "/ %.0fg", tgtVol);
+    else
+        snprintf(yTgtBuf, sizeof(yTgtBuf), "g");
+
+    const float shownP = active ? pressure : statusShotChart.getMaxPressure();
+    const float shownF = active ? controller->getCurrentPumpFlow() : statusShotChart.getAvgFlow();
+    snprintf(pBuf, sizeof(pBuf), "%.1f bar", shownP);
+    snprintf(fBuf, sizeof(fBuf), "%.1f ml/s", shownF);
+    snprintf(tBuf, sizeof(tBuf), "%.1f°C", currentTemp);
+    snprintf(wBuf, sizeof(wBuf), "%.1fg", curVol);
+
+    const ui8048::PillVariant btnVar = active ? ui8048::PillVariant::Danger : ui8048::PillVariant::Copper;
+    const char *btnIco = active ? ui8048::icons::STOP : ui8048::icons::CHECK;
+    const char *btnTxt = active ? "Stop" : "Done";
+
+    if (chartMode) {
+        ui8048::setTextIfChanged(statusPhaseLabel, phaseName.c_str());
+        ui8048::setTextIfChanged(statusProfileLabel, profName.c_str());
+        ui8048::setTextIfChanged(statusTimerLabel, timeBuf);
+        ui8048::setTextIfChanged(statusYieldLabel, yBuf);
+        ui8048::setTextIfChanged(statusYieldTargetLabel, yTgtBuf);
+        lv_obj_set_width(statusProgressFill, static_cast<lv_coord_t>(lroundf(WORK_W * progressPct / 100.0f)));
+
+        ui8048::setTextIfChanged(statusStatPressKey, active ? "Pressure" : "Peak");
+        ui8048::setTextIfChanged(statusStatPressVal, pBuf);
+        ui8048::setTextIfChanged(statusStatFlowKey, active ? "Flow" : "Avg Flow");
+        ui8048::setTextIfChanged(statusStatFlowVal, fBuf);
+        ui8048::setTextIfChanged(statusStatTempVal, tBuf);
+        ui8048::setTextIfChanged(statusStatWeightVal, wBuf);
+
+        if (statusActionBtn.variant != btnVar) {
+            statusActionBtn.variant = btnVar;
+            ui8048::applyPillStyle(statusActionBtn, pal);
+        }
+        ui8048::setTextIfChanged(statusActionBtn.icon, btnIco);
+        ui8048::setTextIfChanged(statusActionBtn.label, btnTxt);
+    } else {
+        ui8048::setTextIfChanged(statusProgPhase, phaseName.c_str());
+        ui8048::setTextIfChanged(statusProgProfile, profName.c_str());
+        lv_bar_set_value(statusProgBar, static_cast<int32_t>(lroundf(progressPct)), LV_ANIM_OFF);
+        ui8048::setTextIfChanged(statusProgTimeVal, timeBuf);
+        ui8048::setTextIfChanged(statusProgYieldVal, wBuf);
+        ui8048::setTextIfChanged(statusProgPressKey, active ? "Pressure / Flow" : "Peak / Avg");
+        ui8048::setTextIfChanged(statusProgPressVal, pBuf);
+        ui8048::setTextIfChanged(statusProgFlowVal, fBuf);
+
+        if (statusProgActionBtn.variant != btnVar) {
+            statusProgActionBtn.variant = btnVar;
+            ui8048::applyPillStyle(statusProgActionBtn, pal);
+        }
+        ui8048::setTextIfChanged(statusProgActionBtn.icon, btnIco);
+        ui8048::setTextIfChanged(statusProgActionBtn.label, btnTxt);
+    }
+}
+
+void Sunton8048UI::updateProfilesPage() {
+    if (renderedProfilesGen != profilesGeneration) {
+        rebuildProfileList();
+        refreshProfileDetail();
+    }
+}
+
+void Sunton8048UI::rebuildProfileList() {
+    lv_obj_clean(profilesList);
+    profileRows.clear();
+
+    std::vector<Profile> copy;
+    std::vector<String> ids;
+    {
+        std::lock_guard<std::mutex> guard(profilesMutex);
+        copy = favoritedProfiles;
+        ids = favoritedProfileIds;
+        renderedProfilesGen = profilesGeneration;
+    }
+
+    const String selectedId = profileManager ? profileManager->getSelectedProfile().id : String();
+    for (size_t i = 0; i < copy.size(); i++) {
+        const Profile &p = copy[i];
+        const bool isPreview = static_cast<int>(i) == previewProfileIdx;
+        const bool isActive = ids[i] == selectedId;
+
+        lv_obj_t *row = lv_btn_create(profilesList);
+        lv_obj_remove_style_all(row);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(row, 242, 62);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_hor(row, 16, 0);
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM | LV_BORDER_SIDE_LEFT, 0);
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(pal.line), 0);
+        if (isPreview) {
+            lv_obj_set_style_bg_color(row, lv_color_hex(pal.bgSub), 0);
+            lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_side(row, LV_BORDER_SIDE_LEFT, 0);
+            lv_obj_set_style_border_width(row, 2, 0);
+            lv_obj_set_style_border_color(row, lv_color_hex(pal.copper), 0);
+        }
+
+        lv_obj_t *txtCol = ui8048::makeFlexCol(row, 186, LV_SIZE_CONTENT, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 3);
+        lv_obj_clear_flag(txtCol, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *nameLbl = ui8048::makeLabel(txtCol, p.label.c_str(), &font_sg_14, isPreview ? pal.fg : pal.fg2);
+        lv_label_set_long_mode(nameLbl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(nameLbl, 184);
+
+        char sub[32], dur[12];
+        formatDuration(static_cast<unsigned long>(p.getTotalDuration() * 1000.0f), dur, sizeof(dur));
+        if (p.isVolumetric())
+            snprintf(sub, sizeof(sub), "%.0f°C · %.0fg", p.temperature, p.getTotalVolume());
+        else
+            snprintf(sub, sizeof(sub), "%.0f°C · %s", p.temperature, dur);
+        ui8048::makeLabel(txtCol, sub, &font_mono_12, pal.fg3);
+
+        if (isActive) {
+            ui8048::makeLabel(row, ui8048::icons::CHECK, &font_icons_15, pal.copper);
+        }
+
+        lv_obj_set_user_data(row, reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+        lv_obj_add_event_cb(
+            row,
+            [](lv_event_t *e) {
+                auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+                ui->previewProfileIdx = static_cast<int>(
+                    reinterpret_cast<uintptr_t>(lv_obj_get_user_data(lv_event_get_target(e))));
+                ui->rebuildProfileList();
+                ui->refreshProfileDetail();
+            },
+            LV_EVENT_CLICKED, this);
+        profileRows.push_back(row);
+    }
+}
+
+void Sunton8048UI::refreshProfileDetail() {
+    Profile prof{};
+    String id;
+    {
+        std::lock_guard<std::mutex> guard(profilesMutex);
+        if (favoritedProfiles.empty()) {
+            if (profileManager) {
+                prof = profileManager->getSelectedProfile();
+                id = prof.id;
+            }
+        } else {
+            const int idx = LV_CLAMP(0, previewProfileIdx, static_cast<int>(favoritedProfiles.size()) - 1);
+            prof = favoritedProfiles[idx];
+            id = favoritedProfileIds[idx];
+        }
+    }
+    ui8048::setTextIfChanged(profileDetailName, prof.label.c_str());
+
+    char meta[64], dur[12];
+    formatDuration(static_cast<unsigned long>(prof.getTotalDuration() * 1000.0f), dur, sizeof(dur));
+    const unsigned phaseCnt = static_cast<unsigned>(prof.getPhaseCount());
+    const char *phaseWord = phaseCnt == 1 ? "phase" : "phases";
+    if (prof.isVolumetric())
+        snprintf(meta, sizeof(meta), "%.0f°C   ·   %.0f g   ·   %s   ·   %u %s", prof.temperature, prof.getTotalVolume(),
+                 dur, phaseCnt, phaseWord);
+    else
+        snprintf(meta, sizeof(meta), "%.0f°C   ·   %s   ·   %u %s", prof.temperature, dur, phaseCnt, phaseWord);
+    ui8048::setTextIfChanged(profileDetailMeta, meta);
+    profileDetailChart.render(prof);
+
+    const bool isCurrent = profileManager && id == profileManager->getSelectedProfile().id;
+    ui8048::setTextIfChanged(profileLoadBtn.label, isCurrent ? "Back to Brew" : "Load Profile");
+}
+
+void Sunton8048UI::updateSteamPage() {
+    const float curT = dualBoiler ? currentSteamTemp : currentTemp;
+    const float tgtT = dualBoiler ? targetSteamTemp : targetTemp;
+    const bool steamOn = controller->isSteamHeaterActive();
+
+    char vBuf[16], cBuf[28], tBuf[12];
+    snprintf(vBuf, sizeof(vBuf), "%.0f", curT);
+    snprintf(cBuf, sizeof(cBuf), "Steam · %.0f°C", tgtT);
+    steamGauge.setValues(curT, tgtT, vBuf, cBuf);
+
+    snprintf(tBuf, sizeof(tBuf), "%.0f°", tgtT);
+    ui8048::setTextIfChanged(steamTargetVal, tBuf);
+
+    ui8048::setTextIfChanged(steamStatusLabel, steamOn ? "Heating" : "Off");
+
+    if (dualBoiler) {
+        lv_obj_clear_flag(steamToggleBtn.btn, LV_OBJ_FLAG_HIDDEN);
+        const ui8048::PillVariant v = steamOn ? ui8048::PillVariant::Copper : ui8048::PillVariant::Outline;
+        if (steamToggleBtn.variant != v) {
+            steamToggleBtn.variant = v;
+            ui8048::applyPillStyle(steamToggleBtn, pal);
+        }
+        ui8048::setTextIfChanged(steamToggleBtn.label, steamOn ? "Turn Off" : "Turn On");
+    } else {
+        lv_obj_add_flag(steamToggleBtn.btn, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void Sunton8048UI::updateWaterPage() {
+    const bool active = dualBoiler ? controller->isWaterValveActive() : controller->isActive();
+    char vBuf[16], cBuf[28], tBuf[12];
+    snprintf(vBuf, sizeof(vBuf), "%.0f", currentTemp);
+    snprintf(cBuf, sizeof(cBuf), "Water · %.0f°C", targetTemp);
+    waterGauge.setValues(currentTemp, targetTemp, vBuf, cBuf);
+
+    snprintf(tBuf, sizeof(tBuf), "%.0f°", targetTemp);
+    ui8048::setTextIfChanged(waterTargetVal, tBuf);
+    ui8048::setTextIfChanged(waterStatusLabel, active ? "Dispensing" : "Idle");
+
+    const ui8048::PillVariant v = active ? ui8048::PillVariant::Danger : ui8048::PillVariant::Copper;
+    if (waterActionBtn.variant != v) {
+        waterActionBtn.variant = v;
+        ui8048::applyPillStyle(waterActionBtn, pal);
+    }
+    ui8048::setTextIfChanged(waterActionBtn.icon, active ? ui8048::icons::STOP : ui8048::icons::WATER);
+    ui8048::setTextIfChanged(waterActionBtn.label, active ? "Stop" : "Dispense");
+}
+
+void Sunton8048UI::updateGrindPage() {
+    const auto &settings = controller->getSettings();
+    const bool volAvail = controller->isVolumetricAvailable();
+    const bool isVol = volAvail && settings.isVolumetricTarget();
+    const bool active = controller->isGrindActive();
+
+    if (volAvail) {
+        lv_obj_clear_flag(grindModeWeightTab, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(grindModeTimeTab, LV_OBJ_FLAG_HIDDEN);
+        styleUnderlineTab(grindModeWeightTab, isVol, pal);
+        styleUnderlineTab(grindModeTimeTab, !isVol, pal);
+    } else {
+        lv_obj_add_flag(grindModeWeightTab, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(grindModeTimeTab, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    char hero[20];
+    if (isVol) {
+        snprintf(hero, sizeof(hero), "%.1fg", settings.getTargetGrindVolume());
+        lv_obj_clear_flag(grindScaleVal, LV_OBJ_FLAG_HIDDEN);
+        char sbuf[24];
+        snprintf(sbuf, sizeof(sbuf), "Scale %.1f g", activeWeight);
+        ui8048::setTextIfChanged(grindScaleVal, sbuf);
+        ui8048::setTextIfChanged(grindAdjustKey, "Dose");
+    } else {
+        formatDuration(settings.getTargetGrindDuration(), hero, sizeof(hero));
+        lv_obj_add_flag(grindScaleVal, LV_OBJ_FLAG_HIDDEN);
+        ui8048::setTextIfChanged(grindAdjustKey, "Duration");
+    }
+    ui8048::setTextIfChanged(grindHeroVal, hero);
+
+    const ui8048::PillVariant v = active ? ui8048::PillVariant::Danger : ui8048::PillVariant::Copper;
+    if (grindActionBtn.variant != v) {
+        grindActionBtn.variant = v;
+        ui8048::applyPillStyle(grindActionBtn, pal);
+    }
+    ui8048::setTextIfChanged(grindActionBtn.icon, active ? ui8048::icons::STOP : ui8048::icons::GRIND);
+    ui8048::setTextIfChanged(grindActionBtn.label, active ? "Stop" : "Grind");
+}
+
+void Sunton8048UI::updateInfoPage() {
+    const auto &settings = controller->getSettings();
+    const String net = apActive ? String("GaggiMate (AP)") : (wifiConnected ? settings.getWifiSsid() : String("Disconnected"));
+    const String ip = apActive ? String("http://4.4.4.1/") : ("http://" + WiFi.localIP().toString() + "/");
+
+    ui8048::setTextIfChanged(infoWifiVal, net.c_str());
+    ui8048::setTextIfChanged(infoUrlVal, ip.c_str());
+    ui8048::setTextIfChanged(infoDisplayVal, BUILD_GIT_VERSION);
+    ui8048::setTextIfChanged(infoControllerVal, controller->getSystemInfo().version.c_str());
+
+    if (updateAvailable) {
+        lv_obj_clear_flag(infoUpdateRow, LV_OBJ_FLAG_HIDDEN);
+        ui8048::setTextIfChanged(infoUpdateVal, "Update available");
+    } else {
+        lv_obj_add_flag(infoUpdateRow, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    updateAccessQrCode(infoQr, infoQrCaption);
+}
+
+void Sunton8048UI::updateConfirmModal() {
+    if (brewConfirmVisible) {
+        lv_obj_clear_flag(confirmBackdrop, LV_OBJ_FLAG_HIDDEN);
+        const String labels = controller->getWarnings().getLabels();
+        String msg = labels.isEmpty() ? String("Active warnings detected. Start brew anyway?")
+                                      : (labels + ". Start brew anyway?");
+        ui8048::setTextIfChanged(confirmMessage, msg.c_str());
+    } else {
+        lv_obj_add_flag(confirmBackdrop, LV_OBJ_FLAG_HIDDEN);
+    }
+}
