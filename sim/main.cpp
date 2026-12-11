@@ -10,7 +10,6 @@
 #include <cstring>
 #include <display/core/Controller.h>
 #include <display/plugins/ShotHistoryPlugin.h>
-#include <display/ui/default/DefaultUI.h>
 
 // The generated UI event handlers reference this global (see main.h on device).
 Controller controller;
@@ -20,6 +19,12 @@ int main(int argc, char **argv) {
     const char *shotPath = nullptr;
     unsigned long shotDelayMs = 4000;
     bool apMode = false; // `--ap`: no Wi-Fi credentials, so setupWifi() falls back to the access point
+#ifdef GM_UI_LANDSCAPE_8048
+    const char *initScreen = nullptr;
+    int initTheme = -1;
+    bool demoScale = false;
+    bool demoStartBrew = false;
+#endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--ap") == 0)
             apMode = true;
@@ -28,6 +33,16 @@ int main(int argc, char **argv) {
             if (i + 1 < argc)
                 shotDelayMs = strtoul(argv[i + 1], nullptr, 10);
         }
+#ifdef GM_UI_LANDSCAPE_8048
+        if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
+            initScreen = argv[++i];
+        if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
+            initTheme = atoi(argv[++i]);
+        if (strcmp(argv[i], "--scale") == 0)
+            demoScale = true;
+        if (strcmp(argv[i], "--brew") == 0)
+            demoStartBrew = true;
+#endif
     }
 
     controller.setup(); // builds the UI, installs the SDL driver, marks screen ready
@@ -48,9 +63,19 @@ int main(int argc, char **argv) {
     }
 
     SdlDriver *drv = SdlDriver::getInstance();
-    DefaultUI *ui = controller.getUI();
+    DisplayUI *ui = controller.getUI();
     const unsigned long start = millis();
     bool shotTaken = false;
+#ifdef GM_UI_LANDSCAPE_8048
+    bool screenApplied = false;
+    bool brewTriggered = false;
+    if (initTheme >= 0)
+        settings.setThemeMode(initTheme);
+    if (initScreen != nullptr)
+        settings.setSetupDone(true);
+    if (demoScale)
+        g_simScaleTarget = 18.0f;
+#endif
 
     while (!drv->shouldQuit()) {
         controller.loop();      // connection lifecycle, comms pump, plugins
@@ -70,6 +95,46 @@ int main(int argc, char **argv) {
             ui->loop();
             ui->loopProfiles();
         }
+#ifdef GM_UI_LANDSCAPE_8048
+        if (ui && !screenApplied && millis() - start >= 800) {
+            screenApplied = true;
+            if (initScreen != nullptr) {
+                if (strcmp(initScreen, "welcome") != 0)
+                    ui->onWelcomeContinue();
+                if (strcmp(initScreen, "brew") == 0) {
+                    controller.setMode(MODE_BREW);
+                    ui->changeScreen(Screen8048::Brew);
+                } else if (strcmp(initScreen, "status") == 0) {
+                    controller.setMode(MODE_BREW);
+                    ui->changeScreen(Screen8048::Status);
+                } else if (strcmp(initScreen, "profiles") == 0) {
+                    ui->changeScreen(Screen8048::Profiles);
+                } else if (strcmp(initScreen, "steam") == 0) {
+                    controller.setMode(MODE_STEAM);
+                    ui->changeScreen(Screen8048::Steam);
+                } else if (strcmp(initScreen, "water") == 0) {
+                    controller.setMode(MODE_WATER);
+                    ui->changeScreen(Screen8048::Water);
+                } else if (strcmp(initScreen, "grind") == 0) {
+                    settings.setSmartGrindActive(true);
+                    controller.setMode(MODE_GRIND);
+                    ui->changeScreen(Screen8048::Grind);
+                } else if (strcmp(initScreen, "info") == 0) {
+                    ui->changeScreen(Screen8048::Info);
+                } else if (strcmp(initScreen, "standby") == 0) {
+                    controller.setMode(MODE_STANDBY);
+                    ui->changeScreen(Screen8048::Standby);
+                } else if (strcmp(initScreen, "welcome") == 0) {
+                    ui->changeScreen(Screen8048::Welcome);
+                }
+            }
+        }
+        if (ui && demoStartBrew && !brewTriggered && millis() - start >= 1200) {
+            brewTriggered = true;
+            controller.setMode(MODE_BREW);
+            controller.activate(true);
+        }
+#endif
         gm_web_pump(); // service the embedded WebUI HTTP/WS server
 
         // Delete-all runs on its own task on the device (a no-op in the sim), so run it here
