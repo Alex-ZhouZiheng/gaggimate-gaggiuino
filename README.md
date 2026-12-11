@@ -50,9 +50,7 @@ in the [releases](../../releases).
 </p>
 
 Standby, the brew screen and a running shot on the 4.3" 800×480 screen. This is GaggiMate's own interface, centred on
-the wide panel as it shows on the machine. The images come from the desktop simulator (`pio run -e display-sim-8048`),
-which runs the same display code.
-
+the wide panel as it shows on the machine.
 ## It pulls real shots
 
 <p align="center">
