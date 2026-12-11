@@ -1,0 +1,68 @@
+name: Screen flasher
+run-name: Screen flasher · ${{ github.event.release.tag_name || 'manual deployment' }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: flasher-pages-${{ github.event.release.prerelease && 'prerelease' || 'full' }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Prepare firmware from the latest full release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[A-Za-z0-9._-]+$ ]]
+          bin=gaggimate-gaggiuino-display-sunton8048-merged.bin
+          dir="flasher/firmware/$tag"
+          mkdir -p "$dir"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP" \
+            -p "$bin" -p version.txt -p SHA256SUMS.txt
+          (
+            cd "$RUNNER_TEMP"
+            [[ "$(cat version.txt)" == "$tag" ]]
+            awk -v file="$bin" '$2 == file && NF == 2 {print; matches++} END {exit matches != 1}' \
+              SHA256SUMS.txt > screen.sha256
+            sha256sum --strict --check screen.sha256
+          )
+          cp "$RUNNER_TEMP/$bin" "$dir/"
+          cp "$RUNNER_TEMP/version.txt" flasher/
+          jq -n --arg version "$tag" --arg bin "$bin" '{
+            name: "GaggiMate for Sunton ESP32-8048S043C", version: $version,
+            new_install_prompt_erase: false, new_install_improv_wait_time: 0,
+            builds: [{chipFamily: "ESP32-S3", parts: [{path: $bin, offset: 0}]}]
+          }' > "$dir/manifest.json"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: flasher
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy screen flasher
+        id: deploy
+        uses: actions/deploy-pages@v4

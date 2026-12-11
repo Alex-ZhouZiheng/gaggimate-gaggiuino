@@ -57,3 +57,31 @@ done
 repo="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
 git push origin "$tag"
 gh release create "$tag" -R "$repo" --title "$tag" "${prerelease[@]}" "${notes[@]}" "$out"/*
+
+# A published full release starts the Pages workflow. Match its run name and
+# commit so a concurrent manual deployment or another tag cannot be mistaken for it.
+if (( ${#prerelease[@]} == 0 )); then
+    wait_for_pages() {
+        local runs run_id attempt
+        for ((attempt=0; attempt<12; attempt++)); do
+            runs=$(gh run list -R "$repo" --workflow flasher-pages.yml --event release \
+                --commit "$(git rev-parse HEAD)" --limit 50 --json databaseId,displayTitle) || return 1
+            run_id=$(python3 -c '
+import json, sys
+title = "Screen flasher · " + sys.argv[1]
+print(next((run["databaseId"] for run in json.load(sys.stdin) if run["displayTitle"] == title), ""))
+' "$tag" <<< "$runs") || return 1
+            if [[ -n "$run_id" ]]; then
+                gh run watch "$run_id" -R "$repo" --exit-status
+                return $?
+            fi
+            sleep 5
+        done
+        return 1
+    }
+    if wait_for_pages; then
+        echo "Screen flasher: https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/"
+    else
+        echo "Warning: release published, but Pages deployment could not be confirmed. Check the Screen flasher workflow and Pages settings." >&2
+    fi
+fi

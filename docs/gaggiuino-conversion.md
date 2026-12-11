@@ -27,8 +27,9 @@ the Gaggiuino board's own pressure transducer and thermocouple.
 - A computer with USB, a USB-C cable for the Black Pill and a cable for the screen's USB port.
 - [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html) (the examples use its
   command-line tool `STM32_Programmer_CLI`).
-- Python 3 with `pip install esptool` (version 4.8 or later; the examples use esptool 5 command names, which in
-  esptool 4 are spelled with underscores: `read_flash`, `write_flash`, `erase_flash`).
+- Desktop Chrome or Edge for the screen flasher. For the command-line fallback, use Python 3 with
+  `pip install esptool` (version 4.8 or later). The examples use esptool 5 command names. In esptool 4, use
+  `read_flash`, `write_flash` and `erase_flash`.
 - The firmware from the [releases](../../../releases), or your own build.
 - A multimeter is useful but not required.
 
@@ -58,13 +59,16 @@ program can hold the DFU connection.
 
 ### Screen
 
-Connect the screen's USB port. It appears as a CH340 serial port (`COM3` below; use yours):
+Disconnect the screen from the controller and connect its USB port to your computer. Open the new
+[screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/) in desktop Chrome or Edge. Choose **Save screen backup**,
+select the CH340 port and wait several minutes for the download. Check the file is exactly 16,777,216 bytes
+and keep it somewhere safe. You need it to return to Gaggiuino. The browser flow still needs a test on a real screen.
+
+For the command-line fallback, replace `COM3` with your CH340 serial port and run:
 
 ```
 python -m esptool --chip esp32s3 -p COM3 -b 921600 read-flash 0 0x1000000 gaggiuino-screen-flash.bin
 ```
-
-The file is 16 MiB.
 
 ## 2. Flash the controller
 
@@ -95,7 +99,11 @@ Bench: up=12s temp=... tc-error=1 | pressure=... | error=4
 
 ## 3. Flash the screen
 
-The release has a merged image that starts at address 0. Erase first, so nothing of Gaggiuino's flash layout remains:
+With your screen backup saved, open the [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/).
+Check the release version, choose **Install GaggiMate**, select the screen’s CH340 port and confirm the installation.
+Keep the screen connected until the installer finishes.
+
+For the command-line fallback, download the merged screen image from the release, then erase and write it at address 0:
 
 ```
 python -m esptool --chip esp32s3 -p COM3 -b 921600 erase-flash
@@ -198,9 +206,14 @@ Controller, in DFU mode (BOOT0 + NRST):
 2. Write your backup: `STM32_Programmer_CLI -c port=usb1 -w gaggiuino-controller-flash.bin 0x08000000 -v`.
 3. Compare `-ob displ` with your saved `gaggiuino-controller-option-bytes.txt`. They should match.
 
-Screen:
+For the screen, open the [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/), choose your saved 16 MiB
+`.bin` under **Restore a backup** and click **Restore backup**. Confirm the erase and select the CH340 port.
+Leave the cable connected until verification finishes.
+
+For the command-line fallback:
 
 ```
+python -m esptool --chip esp32s3 -p COM3 -b 921600 erase-flash
 python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x0 gaggiuino-screen-flash.bin
 ```
 

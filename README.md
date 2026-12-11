@@ -37,7 +37,7 @@ machine's wiring. You replace the firmware on the two boards, and that's the who
 
 1. **Back up** the Gaggiuino firmware of both boards over USB.
 2. **Flash the controller**: USB DFU, one command.
-3. **Flash the screen**: USB, one command.
+3. **Flash the screen** over USB with the new [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/).
 4. **Put everything back as it was** and follow the first-run checks.
 
 The [conversion guide](docs/gaggiuino-conversion.md) has every command and what to check at each step. The firmware is

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#193632">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <title>Sunton screen flasher · GaggiMate</title>
+  <script type="module" src="flasher.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="product">GaggiMate for Gaggiuino Gen3</p>
+      <h1>Sunton screen flasher</h1>
+      <p>For the ESP32-8048S043C screen only. Flash the controller separately using the
+        <a href="https://github.com/Alex-ZhouZiheng/gaggiuino-to-gaggimate/blob/main/docs/gaggiuino-conversion.md">conversion guide</a>.</p>
+    </header>
+    <aside>
+      <h2>Connect the screen</h2>
+      <p>Unplug the machine from mains and disconnect the screen from the controller. Connect the screen to your computer with a USB data cable.</p>
+      <p>Use desktop Chrome or Edge. Close other serial programs and select the CH340 port when prompted. If the port is missing on Windows or macOS, check the CH340 driver. If connection fails, hold <b>BOOT</b>, tap <b>RST</b>, release <b>BOOT</b> and try again.</p>
+    </aside>
+    <p id="support" role="status"></p>
+    <section>
+      <h2>Back up current firmware</h2>
+      <p>Save the original 16 MiB image before installing. This takes several minutes. Keep the file somewhere safe to return to Gaggiuino.</p>
+      <button id="backup" disabled>Save screen backup</button>
+    </section>
+    <section>
+      <h2>Install GaggiMate</h2>
+      <p>Install the full release <strong id="version">…</strong>. A new install erases the screen.</p>
+      <esp-web-install-button id="installer"><button slot="activate" id="install" disabled>Install GaggiMate</button></esp-web-install-button>
+    </section>
+    <section>
+      <h2>Restore a backup</h2>
+      <p>Choose the 16 MiB .bin file saved from this screen. Restoring it replaces everything on the screen.</p>
+      <label for="file">Screen backup (.bin)</label>
+      <input id="file" type="file" accept=".bin" disabled>
+      <button id="restore" disabled>Restore backup</button>
+    </section>
+    <div class="feedback" aria-label="Transfer status">
+      <span id="status" role="status"></span>
+      <progress id="progress" aria-label="Transfer progress" max="100" hidden></progress>
+      <a id="download" hidden>Download backup again</a>
+    </div>
+    <noscript>Enable JavaScript to use the flasher.</noscript>
+  </main>
+</body>
+</html>
