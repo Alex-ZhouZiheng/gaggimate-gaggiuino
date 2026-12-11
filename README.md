@@ -149,8 +149,10 @@ history. The Gaggiuino and Sunton hardware support was written for this port. It
 measuring the boards and from Gaggiuino's published wiring diagram, and cross-checked against how the original firmware
 sets up the hardware.
 
-This project is not affiliated with GaggiMate or Gaggiuino. Questions about this port belong in this repository's
-issues. Gaggiuino is a separate project, and this repository contains none of its firmware or source code.
+This project is not affiliated with or endorsed by GaggiMate, Gaggiuino, Sunton or Gaggia. Questions about this port
+belong in this repository's issues. Gaggiuino is a separate project, and this repository contains none of its firmware
+or source code. Product names are used only to describe compatibility; Gaggia and the other names are trademarks of
+their respective owners.
 
 Like GaggiMate, this work is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
 non-commercial use only, with attribution, and derivatives under the same license.
