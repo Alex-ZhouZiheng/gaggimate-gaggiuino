@@ -34,13 +34,17 @@ You need:
 2. Open the **[screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/)** in Chrome or Edge.
 3. **Back up.** Press **Save screen backup** and choose the CH340 port. It takes several minutes and downloads
    `gaggiuino-screen-flash.bin` (exactly 16,777,216 bytes).
-4. **Flash.** Press **Install GaggiMate**, choose the port, confirm. Keep the cable in until it says it is done.
-5. **Wi-Fi.** After the restart the screen opens a "GaggiMate" Wi-Fi network; connect to it and set up Wi-Fi at
+4. **Check.** Press **Check screen**. If the page reports the screen as locked, stop here (see below).
+5. **Flash.** Press **Install GaggiMate**, choose the port, confirm. Keep the cable in until it says it is done.
+6. **Wi-Fi.** After the restart the screen opens a "GaggiMate" Wi-Fi network; connect to it and set up Wi-Fi at
    http://4.4.4.1/. Note the screen's IP address.
 
-No port in the list? Install the CH340 driver. Does it fail to connect? Hold the screen's **BOOT**, tap **RST**,
-release BOOT and try again. The browser flasher is new and has not yet run against a real screen; the command line
-below always works.
+**Locked screens cannot be converted.** Screens bought from an approved Gaggiuino supplier may have flash encryption
+or secure boot switched on in the chip. Writing GaggiMate to such a screen would brick it, so the flasher refuses to.
+Screens without either work. Only one unlocked screen has been tested.
+
+No port in the list? Install the CH340 driver. The browser flasher is new and has not yet run against a real screen;
+the command line below works too.
 
 ## Next
 
@@ -60,9 +64,11 @@ STM32_Programmer_CLI -c port=usb1 -w gaggimate-gaggiuino-controller-dev.bin 0x08
 ```
 
 Screen (`pip install esptool`, version 4.8 or later; replace `COM3` with the CH340 port; esptool 4 spells the commands
-`read_flash`, `erase_flash`, `write_flash`):
+`read_flash`, `erase_flash`, `write_flash`). Check the lock first: in the `summary` output, `SPI_BOOT_CRYPT_CNT` must
+be 0 and `SECURE_BOOT_EN` must be off. Otherwise stop.
 
 ```
+python -m espefuse --chip esp32s3 -p COM3 summary
 python -m esptool --chip esp32s3 -p COM3 -b 921600 read-flash 0 0x1000000 gaggiuino-screen-flash.bin
 python -m esptool --chip esp32s3 -p COM3 -b 921600 erase-flash
 python -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash 0x0 gaggimate-gaggiuino-display-sunton8048-merged.bin

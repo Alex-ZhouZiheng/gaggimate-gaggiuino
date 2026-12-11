@@ -40,7 +40,8 @@ With the machine unplugged from the mains:
 1. **Controller**: in [STM32CubeProgrammer](https://www.st.com/en/development-tools/stm32cubeprog.html), back up the
    Gaggiuino firmware, then flash `gaggimate-gaggiuino-controller-dev.bin` from the [releases](../../releases).
 2. **Screen**: open the [screen flasher](https://alex-zhouziheng.github.io/gaggiuino-to-gaggimate/) in Chrome or
-   Edge, press **Save screen backup**, then **Install GaggiMate**.
+   Edge, press **Save screen backup**, **Check screen**, then **Install GaggiMate**. Screens with a locked chip (often
+   from approved Gaggiuino suppliers) cannot be converted; the check tells you.
 3. **Put everything back as it was**, then do the [checks before the first run](docs/gaggiuino-after-flashing.md).
 
 Step by step, with every button: **[flashing guide](docs/gaggiuino-conversion.md)**.
@@ -71,7 +72,7 @@ The data is in [first-shot.csv](docs/assets/gaggiuino/first-shot.csv).
 | Part | Supported |
 |---|---|
 | Controller | Gaggiuino PCB v3.0 with the plug-in STM32U585 board (Black Pill) |
-| Screen | **Any ESP32-8048S043C should work**: the 4.3" 800×480 Sunton board with capacitive (GT911) touch, whether it came with your Gaggiuino kit or was bought separately. Tested on one unit. The resistive variant (8048S043R) and other sizes are not supported. |
+| Screen | The 4.3" 800×480 Sunton **ESP32-8048S043C** with capacitive (GT911) touch, **if its chip is not locked**. Screens from an approved Gaggiuino supplier may have flash encryption or secure boot switched on and cannot be converted; the screen flasher checks this before it writes anything. Tested on one unlocked unit. The resistive variant (8048S043R) and other sizes are not supported. |
 | Harness, sensors | As in Gaggiuino's Gen3 wiring diagram, unchanged |
 
 ### Tested machines
