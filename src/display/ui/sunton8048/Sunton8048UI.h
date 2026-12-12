@@ -132,11 +132,13 @@ class Sunton8048UI {
     void onProfileDeleteConfirmed();
     void onActionModalConfirmed();
     void closeActionModal();
+    float getTempForTarget(TempModalTarget target) const;
+    void setTempForTarget(TempModalTarget target, int temp);
     void openTempModal(TempModalTarget target);
     void setTempModalValue(int temp);
     void applyTempModal();
     void closeTempModal();
-    void adjustTempBy(int delta, bool forSteamPage, bool markBrewDirty);
+    void adjustTempBy(TempModalTarget target, int delta);
     void adjustBrewTargetBy(int steps);
 
     // Shared dependencies
@@ -284,7 +286,12 @@ class Sunton8048UI {
     lv_obj_t *brewGaugeDivider = nullptr;
     lv_obj_t *brewProfileHeader = nullptr;
     lv_obj_t *brewProfileName = nullptr;
-    lv_obj_t *brewProfileMeta = nullptr;
+    lv_obj_t *brewInKey = nullptr;
+    lv_obj_t *brewInVal = nullptr;
+    lv_obj_t *brewOutKey = nullptr;
+    lv_obj_t *brewOutVal = nullptr;
+    lv_obj_t *brewTimeKey = nullptr;
+    lv_obj_t *brewTimeVal = nullptr;
     lv_obj_t *brewProfileLink = nullptr;
     lv_obj_t *brewProfileChev = nullptr;
     lv_obj_t *brewLegendRow = nullptr;

@@ -29,8 +29,9 @@ class ProfileChart8048 {
     lv_chart_series_t *series[2] = {};
     lv_coord_t points[2][PROFILE_CHART_POINTS] = {};
     bool phaseMarks[PROFILE_CHART_POINTS] = {};
-    char phaseNames[4][18] = {};
-    int phasePointIdx[4] = {-1, -1, -1, -1};
+    static constexpr int MAX_PHASE_LABELS = 8;
+    char phaseNames[MAX_PHASE_LABELS][18] = {};
+    int phasePointIdx[MAX_PHASE_LABELS] = {-1, -1, -1, -1, -1, -1, -1, -1};
     int phaseLabelCount = 0;
     float yRange = 10.0f;
     Palette pal = PALETTE_DARK;

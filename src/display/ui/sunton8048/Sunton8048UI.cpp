@@ -368,6 +368,8 @@ void Sunton8048UI::onProfileLoadClicked() {
         profileManager->selectProfile(id);
         profileDirty = false;
     }
+    controller->deactivate();
+    controller->setMode(MODE_BREW);
     changeScreen(Screen8048::Brew);
 }
 
@@ -448,22 +450,64 @@ void Sunton8048UI::closeActionModal() {
     rerender = true;
 }
 
+float Sunton8048UI::getTempForTarget(TempModalTarget target) const {
+    if (target == TempModalTarget::Steam) {
+        return static_cast<float>(controller->getSettings().getTargetSteamTemp());
+    }
+    if (target == TempModalTarget::Water) {
+        return static_cast<float>(controller->getSettings().getTargetWaterTemp());
+    }
+    if (profileManager != nullptr) {
+        return profileManager->getSelectedProfile().temperature;
+    }
+    return controller->getTargetTemp();
+}
+
+void Sunton8048UI::setTempForTarget(TempModalTarget target, int temp) {
+    if (target == TempModalTarget::None)
+        return;
+    const int clamped = LV_CLAMP(MIN_TEMP, temp, MAX_TEMP);
+    if (target == TempModalTarget::Steam) {
+        controller->getSettings().setTargetSteamTemp(clamped);
+        pluginManager->trigger("boiler:targetSteamTemperature:change", "value", static_cast<float>(clamped));
+        if (!dualBoiler && controller->getMode() == MODE_STEAM) {
+            pluginManager->trigger("boiler:targetTemperature:change", "value", static_cast<float>(clamped));
+        }
+        controller->updateLastAction();
+    } else if (target == TempModalTarget::Water) {
+        controller->getSettings().setTargetWaterTemp(clamped);
+        if (!dualBoiler && controller->getMode() == MODE_WATER) {
+            pluginManager->trigger("boiler:targetTemperature:change", "value", static_cast<float>(clamped));
+        }
+        controller->updateLastAction();
+    } else if (target == TempModalTarget::Brew) {
+        if (profileManager != nullptr) {
+            profileManager->getSelectedProfile().temperature = static_cast<float>(clamped);
+        }
+        if (controller->getMode() != MODE_BREW && controller->getMode() != MODE_GRIND) {
+            controller->setMode(MODE_BREW);
+        } else {
+            controller->setTargetTemp(static_cast<float>(clamped));
+        }
+        markProfileDirty();
+    }
+    rerender = true;
+}
+
 void Sunton8048UI::openTempModal(TempModalTarget target) {
     tempModalTarget = target;
     if (target == TempModalTarget::Steam) {
         tempModalMin = 100;
         tempModalMax = MAX_TEMP;
-        const float cur = dualBoiler ? controller->getTargetSteamTemp() : controller->getTargetTemp();
-        tempModalValue = LV_CLAMP(tempModalMin, static_cast<int>(lroundf(cur)), tempModalMax);
     } else if (target == TempModalTarget::Water) {
         tempModalMin = MIN_TEMP;
         tempModalMax = 100;
-        tempModalValue = LV_CLAMP(tempModalMin, static_cast<int>(lroundf(controller->getTargetTemp())), tempModalMax);
     } else {
         tempModalMin = MIN_TEMP;
         tempModalMax = 110;
-        tempModalValue = LV_CLAMP(tempModalMin, static_cast<int>(lroundf(controller->getTargetTemp())), tempModalMax);
     }
+    const float cur = getTempForTarget(target);
+    tempModalValue = LV_CLAMP(tempModalMin, static_cast<int>(lroundf(cur)), tempModalMax);
     if (tempSlider) {
         lv_slider_set_range(tempSlider, tempModalMin, tempModalMax);
         lv_slider_set_value(tempSlider, tempModalValue, LV_ANIM_OFF);
@@ -485,18 +529,7 @@ void Sunton8048UI::applyTempModal() {
     const TempModalTarget tgt = tempModalTarget;
     const int val = tempModalValue;
     tempModalTarget = TempModalTarget::None;
-    if (tgt == TempModalTarget::Steam && dualBoiler) {
-        const int clamped = LV_CLAMP(MIN_TEMP, val, MAX_TEMP);
-        controller->getSettings().setTargetSteamTemp(clamped);
-        pluginManager->trigger("boiler:targetSteamTemperature:change", "value", static_cast<float>(clamped));
-    } else if (tgt != TempModalTarget::None) {
-        const float clamped = static_cast<float>(LV_CLAMP(MIN_TEMP, val, MAX_TEMP));
-        controller->setTargetTemp(clamped);
-        if (tgt == TempModalTarget::Brew) {
-            markProfileDirty();
-        }
-    }
-    rerender = true;
+    setTempForTarget(tgt, val);
 }
 
 void Sunton8048UI::closeTempModal() {
@@ -504,40 +537,30 @@ void Sunton8048UI::closeTempModal() {
     rerender = true;
 }
 
-void Sunton8048UI::adjustTempBy(int delta, bool forSteamPage, bool markBrewDirty) {
-    if (delta == 0)
+void Sunton8048UI::adjustTempBy(TempModalTarget target, int delta) {
+    if (delta == 0 || target == TempModalTarget::None)
         return;
-    if (forSteamPage && dualBoiler) {
-        const int cur = static_cast<int>(lroundf(controller->getTargetSteamTemp()));
-        const int next = LV_CLAMP(MIN_TEMP, cur + delta, MAX_TEMP);
-        controller->getSettings().setTargetSteamTemp(next);
-        pluginManager->trigger("boiler:targetSteamTemperature:change", "value", static_cast<float>(next));
-    } else {
-        const float cur = controller->getTargetTemp();
-        const float next = LV_CLAMP(static_cast<float>(MIN_TEMP), cur + static_cast<float>(delta), static_cast<float>(MAX_TEMP));
-        controller->setTargetTemp(next);
-        if (markBrewDirty) {
-            markProfileDirty();
-        }
-    }
-    rerender = true;
+    const int cur = static_cast<int>(lroundf(getTempForTarget(target)));
+    setTempForTarget(target, cur + delta);
 }
 
 void Sunton8048UI::adjustBrewTargetBy(int steps) {
-    if (steps == 0)
+    if (steps == 0 || profileManager == nullptr)
         return;
-    const int count = steps > 0 ? steps : -steps;
-    for (int i = 0; i < count; i++) {
-        if (steps < 0) {
-            if (profileManager != nullptr) {
-                const Profile &prof = profileManager->getSelectedProfile();
-                if (controller->isVolumetricAvailable() && prof.isVolumetric() && prof.getTotalVolume() <= 1.0f)
-                    break;
-            }
-            controller->lowerBrewTarget();
-        } else {
-            controller->raiseBrewTarget();
-        }
+    Profile &prof = profileManager->getSelectedProfile();
+    if (prof.isVolumetric()) {
+        const float curVol = prof.getTotalVolume();
+        if (curVol <= 0.001f)
+            return;
+        const float nextVol = LV_CLAMP(1.0f, curVol + static_cast<float>(steps), static_cast<float>(BREW_MAX_VOLUMETRIC));
+        const float delta = nextVol - curVol;
+        if (fabsf(delta) < 0.05f)
+            return;
+        prof.adjustVolumetricTarget(delta);
+        pluginManager->trigger("controller:targetVolume:change", "value", prof.getTotalVolume());
+    } else {
+        prof.adjustDuration(static_cast<float>(steps));
+        pluginManager->trigger("controller:targetDuration:change", "value", prof.getTotalDuration());
     }
     markProfileDirty();
 }

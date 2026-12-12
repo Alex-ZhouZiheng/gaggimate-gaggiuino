@@ -103,7 +103,8 @@ void drawAxisAndGrid(lv_obj_t *chart, lv_draw_ctx_t *drawCtx, const Palette &pal
     }
 }
 
-void drawPhaseMarker(lv_draw_ctx_t *drawCtx, const lv_area_t &content, const Palette &pal, lv_coord_t x, const char *name) {
+void drawPhaseMarker(lv_draw_ctx_t *drawCtx, const lv_area_t &content, const Palette &pal, lv_coord_t x,
+                     lv_coord_t nextX, const char *name, lv_coord_t &lastLabelRight) {
     lv_draw_line_dsc_t vline;
     lv_draw_line_dsc_init(&vline);
     vline.color = lv_color_hex(pal.lineStrong);
@@ -115,17 +116,56 @@ void drawPhaseMarker(lv_draw_ctx_t *drawCtx, const lv_area_t &content, const Pal
     const lv_point_t bot = {x, content.y2};
     lv_draw_line(drawCtx, &vline, &top, &bot);
 
-    if (name != nullptr && name[0] != '\0') {
-        lv_draw_label_dsc_t lbl;
-        lv_draw_label_dsc_init(&lbl);
-        lbl.font = &font_sg_12;
-        lbl.color = lv_color_hex(pal.fg2);
-        lbl.opa = LV_OPA_COVER;
-        const lv_area_t ta = {static_cast<lv_coord_t>(x + 5), static_cast<lv_coord_t>(content.y1 - 15),
-                              static_cast<lv_coord_t>(LV_MIN(content.x2, x + 92)), static_cast<lv_coord_t>(content.y1)};
-        if (ta.x2 > ta.x1 + 10)
-            lv_draw_label(drawCtx, &lbl, &ta, name, nullptr);
+    if (name == nullptr || name[0] == '\0')
+        return;
+
+    const lv_coord_t labelX = static_cast<lv_coord_t>(x + 5);
+    const lv_coord_t rightLimit = static_cast<lv_coord_t>(LV_MIN(content.x2, nextX - 6));
+    const lv_coord_t availW = static_cast<lv_coord_t>(rightLimit - labelX);
+    if (labelX <= lastLabelRight + 6 || availW < 28)
+        return;
+
+    char fitted[24];
+    const size_t fullLen = std::strlen(name);
+    lv_coord_t textW = lv_txt_get_width(name, static_cast<uint32_t>(fullLen), &font_sg_12, 0, LV_TEXT_FLAG_NONE);
+    if (textW <= availW) {
+        snprintf(fitted, sizeof(fitted), "%s", name);
+    } else {
+        // Trim ASCII characters cleanly and append ellipsis if at least 3 chars fit.
+        static constexpr const char *ELLIPSIS = "\xE2\x80\xA6";
+        size_t bestLen = 0;
+        lv_coord_t bestW = 0;
+        const size_t cap = LV_MIN(fullLen, sizeof(fitted) - 4);
+        for (size_t n = cap; n >= 3; n--) {
+            // Avoid splitting UTF-8 continuation bytes
+            if ((static_cast<unsigned char>(name[n]) & 0xC0) == 0x80)
+                continue;
+            std::memcpy(fitted, name, n);
+            std::memcpy(fitted + n, ELLIPSIS, 4);
+            const lv_coord_t w = lv_txt_get_width(fitted, static_cast<uint32_t>(n + 3), &font_sg_12, 0, LV_TEXT_FLAG_NONE);
+            if (w <= availW) {
+                bestLen = n;
+                bestW = w;
+                break;
+            }
+        }
+        if (bestLen < 3)
+            return;
+        std::memcpy(fitted, name, bestLen);
+        std::memcpy(fitted + bestLen, ELLIPSIS, 4);
+        textW = bestW;
     }
+
+    lv_draw_label_dsc_t lbl;
+    lv_draw_label_dsc_init(&lbl);
+    lbl.font = &font_sg_12;
+    lbl.color = lv_color_hex(pal.fg2);
+    lbl.opa = LV_OPA_COVER;
+    const lv_area_t ta = {labelX, static_cast<lv_coord_t>(content.y1 - 15),
+                          static_cast<lv_coord_t>(LV_MIN(rightLimit, labelX + textW + 2)),
+                          static_cast<lv_coord_t>(content.y1)};
+    lv_draw_label(drawCtx, &lbl, &ta, fitted, nullptr);
+    lastLabelRight = static_cast<lv_coord_t>(labelX + textW);
 }
 } // namespace
 
@@ -197,7 +237,7 @@ void ProfileChart8048::render(const Profile &profile) {
     float flow[PROFILE_CHART_POINTS] = {};
     bool pMarks[PROFILE_CHART_POINTS] = {};
     phaseLabelCount = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < MAX_PHASE_LABELS; i++) {
         phasePointIdx[i] = -1;
         phaseNames[i][0] = '\0';
     }
@@ -231,7 +271,7 @@ void ProfileChart8048::render(const Profile &profile) {
                 pressure[out] = LV_MAX(curP, 0.0f);
                 flow[out] = LV_MAX(curF, 0.0f);
                 pMarks[out] = phasePending;
-                if (phasePending && phaseLabelCount < 4) {
+                if (phasePending && phaseLabelCount < MAX_PHASE_LABELS) {
                     phasePointIdx[phaseLabelCount] = out;
                     snprintf(phaseNames[phaseLabelCount], sizeof(phaseNames[0]), "%s", pendingName);
                     phaseLabelCount++;
@@ -280,12 +320,18 @@ void ProfileChart8048::bgDrawCb(lv_event_t *e) {
     lv_area_t content;
     lv_obj_get_content_coords(chart, &content);
     const lv_coord_t w = lv_area_get_width(&content);
+    lv_coord_t lastLabelRight = static_cast<lv_coord_t>(content.x1 - 10);
     for (int k = 0; k < self->phaseLabelCount; k++) {
         const int idx = self->phasePointIdx[k];
         if (idx <= 0 || idx >= PROFILE_CHART_POINTS)
             continue;
         const lv_coord_t x = static_cast<lv_coord_t>(content.x1 + w * idx / (PROFILE_CHART_POINTS - 1));
-        drawPhaseMarker(drawCtx, content, self->pal, x, self->phaseNames[k]);
+        lv_coord_t nextX = content.x2;
+        if (k + 1 < self->phaseLabelCount && self->phasePointIdx[k + 1] > idx &&
+            self->phasePointIdx[k + 1] < PROFILE_CHART_POINTS) {
+            nextX = static_cast<lv_coord_t>(content.x1 + w * self->phasePointIdx[k + 1] / (PROFILE_CHART_POINTS - 1));
+        }
+        drawPhaseMarker(drawCtx, content, self->pal, x, nextX, self->phaseNames[k], lastLabelRight);
     }
 }
 
@@ -453,11 +499,19 @@ void ShotChart8048::bgDrawCb(lv_event_t *e) {
     lv_area_t content;
     lv_obj_get_content_coords(chart, &content);
     const lv_coord_t w = lv_area_get_width(&content);
+    lv_coord_t lastLabelRight = static_cast<lv_coord_t>(content.x1 - 10);
     for (int j = 1; j < self->pointCount; j++) {
         if (!self->phaseMarks[j])
             continue;
         const lv_coord_t x = static_cast<lv_coord_t>(content.x1 + w * j / (SHOT_CHART_POINTS - 1));
-        drawPhaseMarker(drawCtx, content, self->pal, x, self->visiblePhaseNames[j]);
+        lv_coord_t nextX = content.x2;
+        for (int j2 = j + 1; j2 < self->pointCount; j2++) {
+            if (self->phaseMarks[j2]) {
+                nextX = static_cast<lv_coord_t>(content.x1 + w * j2 / (SHOT_CHART_POINTS - 1));
+                break;
+            }
+        }
+        drawPhaseMarker(drawCtx, content, self->pal, x, nextX, self->visiblePhaseNames[j], lastLabelRight);
     }
 }
 
