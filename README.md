@@ -50,11 +50,16 @@ Step by step, with every button: **[flashing guide](docs/gaggiuino-conversion.md
 ## On the screen
 
 <p align="center">
-  <img alt="Three screens on the 800×480 panel: standby with the clock and GaggiMate logo; the brew screen at 92 °C with the Default profile selected; a shot in progress at 10 bar, 22 of 28 seconds" src="docs/assets/gaggiuino/screens-800x480.png" width="860" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/gaggiuino/screens-800x480.png" />
+    <img alt="Three screens of the native 800×480 landscape UI: standby clock; the brew screen at 91.3 °C with boiler and pressure arc gauges, the Blooming Lever profile curve, quick temperature/yield controls and flush/brew actions; a running shot at 8.9 bar with live pressure and flow curves" src="docs/assets/gaggiuino/screens-800x480-light.png" width="860" />
+  </picture>
 </p>
 
-Standby, the brew screen and a running shot on the 4.3" 800×480 screen. This is GaggiMate's own interface, centred on
-the wide panel as it shows on the machine.
+Standby, the brew screen and a running shot on the 4.3" 800×480 panel. Built natively for the wide display with dark
+and light themes, twin boiler and pressure gauges, live profile and shot charts, quick temperature adjustment, profile
+management and on-screen Wi-Fi updates.
+
 ## It pulls real shots
 
 <p align="center">
