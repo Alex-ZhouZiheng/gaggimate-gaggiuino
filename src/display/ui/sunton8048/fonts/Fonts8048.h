@@ -15,21 +15,22 @@ LV_FONT_DECLARE(font_sg_30);
 LV_FONT_DECLARE(font_mono_12);
 LV_FONT_DECLARE(font_mono_16);
 LV_FONT_DECLARE(font_mono_22);
+LV_FONT_DECLARE(font_mono_28);
 LV_FONT_DECLARE(font_mono_36);
 LV_FONT_DECLARE(font_mono_48);
 LV_FONT_DECLARE(font_mono_72);
 LV_FONT_DECLARE(font_mono_112);
 
-LV_FONT_DECLARE(font_icons_18);
+LV_FONT_DECLARE(font_icons_26);
 LV_FONT_DECLARE(font_icons_15);
 
 #ifdef __cplusplus
 }
 #endif
 
-// UTF-8 encoded Lucide icon codepoints (18px rail set + 15px inline/status set)
+// UTF-8 encoded Lucide icon codepoints (26px rail set + 15px inline/status set)
 namespace ui8048::icons {
-// 18px navigation rail icons
+// 26px navigation rail icons
 constexpr const char *BREW = "\xEE\x82\x96";     // U+E096 coffee
 constexpr const char *PROFILES = "\xEE\x8A\xA5"; // U+E2A5 chart-line
 constexpr const char *STEAM = "\xEE\x86\xB0";    // U+E1B0 wind
@@ -51,4 +52,8 @@ constexpr const char *WARN = "\xEE\x86\x93";      // U+E193 triangle-alert
 constexpr const char *SCALE = "\xEE\x88\x92";     // U+E212 scale
 constexpr const char *UPDATE = "\xEE\x85\x85";    // U+E145 refresh-cw
 constexpr const char *BT = "\xEE\x81\x9C";        // U+E05C bluetooth
+constexpr const char *SUN = "\xEE\x85\xB8";       // U+E178 sun
+constexpr const char *MOON = "\xEE\x84\x9E";      // U+E11E moon
+constexpr const char *TRASH = "\xEE\x86\x8E";     // U+E18E trash-2
+constexpr const char *DOWNLOAD = "\xEE\x82\xB2";  // U+E0B2 download
 } // namespace ui8048::icons

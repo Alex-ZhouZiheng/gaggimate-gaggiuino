@@ -65,7 +65,16 @@ class Sunton8048UI {
         return is_task_healthy(eTaskGetState(taskHandle)) && is_task_healthy(eTaskGetState(profileTaskHandle));
     }
 
+#ifdef GAGGIMATE_SIM
+    void openDemoTempModal();
+    void openDemoDeleteProfileModal();
+    void setDemoOtaState(bool avail, const char *latest, bool updatingNow = false, uint8_t phase = 0, int progress = 0);
+#endif
+
   private:
+    enum class TempModalTarget { None, Brew, Steam, Water };
+    enum class ActionModalKind { None, DeleteProfile, InstallOta };
+
     static constexpr int RERENDER_INTERVAL_IDLE = 1000;
     static constexpr int RERENDER_INTERVAL_ACTIVE = 100;
 
@@ -82,6 +91,8 @@ class Sunton8048UI {
     void buildGrindPage(lv_obj_t *parent);
     void buildInfoPage(lv_obj_t *parent);
     void buildConfirmModal(lv_obj_t *parent);
+    void buildActionModal(lv_obj_t *parent);
+    void buildTempModal(lv_obj_t *parent);
 
     void applyThemeToWidgets();
     void handleScreenChange();
@@ -99,16 +110,34 @@ class Sunton8048UI {
     void updateGrindPage();
     void updateInfoPage();
     void updateConfirmModal();
+    void updateActionModal();
+    void updateTempModal();
     void updateAccessQrCode(lv_obj_t *qrcode, lv_obj_t *captionLabel);
 
     void rebuildProfileList();
     void refreshProfileDetail();
     bool isChartShot();
+    bool canDeleteProfile(const String &id) const;
     void reloadProfiles() { profileLoaded = 0; }
     void onWakeup();
     void onSelectNav(Screen8048 target);
+    void onSetThemeMode(int mode);
+    void onSetOtaChannel(const char *channel);
+    void onOtaCheckClicked();
+    void onOtaUpdateClicked();
+    void onOtaUpdateConfirmed();
     void onTareAll();
     void onProfileLoadClicked();
+    void onProfileDeleteClicked();
+    void onProfileDeleteConfirmed();
+    void onActionModalConfirmed();
+    void closeActionModal();
+    void openTempModal(TempModalTarget target);
+    void setTempModalValue(int temp);
+    void applyTempModal();
+    void closeTempModal();
+    void adjustTempBy(int delta, bool forSteamPage, bool markBrewDirty);
+    void adjustBrewTargetBy(int steps);
 
     // Shared dependencies
     Driver *panelDriver = nullptr;
@@ -127,6 +156,15 @@ class Sunton8048UI {
     bool wifiConnected = false;
     bool waitingForController = false;
     bool updateAvailable = false;
+    bool otaUpdating = false;
+    bool otaChecking = false;
+    bool otaCheckedOnce = false;
+    bool otaDisplayAvailable = false;
+    bool otaControllerAvailable = false;
+    bool otaLastFailed = false;
+    uint8_t otaPhase = 0;
+    int otaProgress = 0;
+    String otaLatestVersion;
     bool pressureAvailable = true;
     bool dualBoiler = false;
     bool grindAvailable = false;
@@ -166,6 +204,17 @@ class Sunton8048UI {
     String qrLastWelcomeContent;
     bool lastBrewScaleVisible = true;
 
+    // Modal state
+    ActionModalKind actionModalKind = ActionModalKind::None;
+    String pendingDeleteProfileId;
+    String pendingDeleteProfileLabel;
+    bool pendingDeleteIsActive = false;
+
+    TempModalTarget tempModalTarget = TempModalTarget::None;
+    int tempModalValue = 93;
+    int tempModalMin = 0;
+    int tempModalMax = 110;
+
     // ---------- LVGL Widget Handles ----------
     lv_obj_t *standbyScreen = nullptr;
     lv_obj_t *welcomeScreen = nullptr;
@@ -182,6 +231,8 @@ class Sunton8048UI {
     lv_obj_t *standbyClock = nullptr;
     lv_obj_t *standbySub = nullptr;
     lv_obj_t *standbyError = nullptr;
+    lv_obj_t *standbyOtaBar = nullptr;
+    lv_obj_t *standbyOtaDetail = nullptr;
     lv_obj_t *standbyHint = nullptr;
 
     // Welcome widgets
@@ -210,8 +261,11 @@ class Sunton8048UI {
     lv_obj_t *topbarWarnIcon = nullptr;
     lv_obj_t *topbarWarnText = nullptr;
     lv_obj_t *topbarTelemetry = nullptr;
+    lv_obj_t *topbarThemeBtn = nullptr;
+    lv_obj_t *topbarThemeIcon = nullptr;
     lv_obj_t *topbarLinkIcon = nullptr;
     lv_obj_t *topbarWifiIcon = nullptr;
+    lv_obj_t *topbarUpdateBtn = nullptr;
     lv_obj_t *topbarUpdateIcon = nullptr;
     lv_obj_t *topbarClock = nullptr;
 
@@ -255,6 +309,7 @@ class Sunton8048UI {
     ui8048::PillButton brewResetBtn;
     lv_obj_t *brewTempDec = nullptr;
     lv_obj_t *brewTempInc = nullptr;
+    lv_obj_t *brewTempBtn = nullptr;
     lv_obj_t *brewTempKey = nullptr;
     lv_obj_t *brewTempVal = nullptr;
     lv_obj_t *brewTargetDec = nullptr;
@@ -305,12 +360,14 @@ class Sunton8048UI {
     lv_obj_t *profileDetailName = nullptr;
     lv_obj_t *profileDetailMeta = nullptr;
     ui8048::ProfileChart8048 profileDetailChart;
+    ui8048::PillButton profileDeleteBtn;
     ui8048::PillButton profileLoadBtn;
 
     // Steam page widgets
     ui8048::ArcGauge steamGauge;
     lv_obj_t *steamStatusLabel = nullptr;
     lv_obj_t *steamTargetKey = nullptr;
+    lv_obj_t *steamTargetBtn = nullptr;
     lv_obj_t *steamTargetVal = nullptr;
     lv_obj_t *steamDecBtn = nullptr;
     lv_obj_t *steamIncBtn = nullptr;
@@ -320,6 +377,7 @@ class Sunton8048UI {
     ui8048::ArcGauge waterGauge;
     lv_obj_t *waterStatusLabel = nullptr;
     lv_obj_t *waterTargetKey = nullptr;
+    lv_obj_t *waterTargetBtn = nullptr;
     lv_obj_t *waterTargetVal = nullptr;
     lv_obj_t *waterDecBtn = nullptr;
     lv_obj_t *waterIncBtn = nullptr;
@@ -346,9 +404,16 @@ class Sunton8048UI {
     lv_obj_t *infoDisplayVal = nullptr;
     lv_obj_t *infoControllerKey = nullptr;
     lv_obj_t *infoControllerVal = nullptr;
-    lv_obj_t *infoUpdateRow = nullptr;
+    lv_obj_t *infoThemeKey = nullptr;
+    lv_obj_t *infoThemeDarkTab = nullptr;
+    lv_obj_t *infoThemeLightTab = nullptr;
+    lv_obj_t *infoChannelKey = nullptr;
+    lv_obj_t *infoChannelReleaseTab = nullptr;
+    lv_obj_t *infoChannelNightlyTab = nullptr;
     lv_obj_t *infoUpdateKey = nullptr;
     lv_obj_t *infoUpdateVal = nullptr;
+    ui8048::PillButton infoCheckUpdateBtn;
+    ui8048::PillButton infoStartUpdateBtn;
     lv_obj_t *infoQrBox = nullptr;
     lv_obj_t *infoQr = nullptr;
     lv_obj_t *infoQrCaption = nullptr;
@@ -361,6 +426,31 @@ class Sunton8048UI {
     lv_obj_t *confirmMessage = nullptr;
     ui8048::PillButton confirmCancelBtn;
     ui8048::PillButton confirmProceedBtn;
+
+    // Reusable action confirm modal widgets (Delete Profile / Install OTA)
+    lv_obj_t *actionBackdrop = nullptr;
+    lv_obj_t *actionDialog = nullptr;
+    lv_obj_t *actionIcon = nullptr;
+    lv_obj_t *actionTitle = nullptr;
+    lv_obj_t *actionMessage = nullptr;
+    ui8048::PillButton actionCancelBtn;
+    ui8048::PillButton actionConfirmBtn;
+
+    // Quick temperature adjustment modal widgets
+    lv_obj_t *tempBackdrop = nullptr;
+    lv_obj_t *tempDialog = nullptr;
+    lv_obj_t *tempTitle = nullptr;
+    lv_obj_t *tempCurrentLbl = nullptr;
+    lv_obj_t *tempValueLbl = nullptr;
+    lv_obj_t *tempSlider = nullptr;
+    lv_obj_t *tempMinLbl = nullptr;
+    lv_obj_t *tempMaxLbl = nullptr;
+    ui8048::PillButton tempDec10Btn;
+    ui8048::PillButton tempDec1Btn;
+    ui8048::PillButton tempInc1Btn;
+    ui8048::PillButton tempInc10Btn;
+    ui8048::PillButton tempCancelBtn;
+    ui8048::PillButton tempApplyBtn;
 
     // FreeRTOS tasks
     xTaskHandle taskHandle = nullptr;
