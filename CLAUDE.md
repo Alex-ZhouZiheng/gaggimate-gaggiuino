@@ -42,6 +42,7 @@ After any shared-code change, build all of these. Upload the U585 over USB DFU w
   - `GaggiuinoLog.h`: lossy log queue.
 - `lib/GaggiMateController/` — shared controller code. Gaggiuino behaviour sits under `#ifdef ARDUINO_ARCH_STM32`, with the ESP32 path left as upstream.
 - `src/display/drivers/Sunton8048*` — the screen driver.
+- `src/display/ui/sunton8048/` — the native 800×480 landscape LVGL UI. Read `.agents/skills/sunton8048-ui/SKILL.md` (and its `references/pitfalls.md`) before modifying UI screens, charts, fonts, or touch controls.
 - `boards/gaggiuino_u585.json`, `boards/Sunton-8048S043C.json` — board definitions.
 - `docs/gaggiuino-bring-up.md` — bring-up procedure and implementation decisions.
 - `~/gaggimate/research/` — **not in git** (excluded through `.git/info/exclude`; never commit it). It lives only in the main checkout, so use this absolute path from any worktree. It holds the reverse-engineering context:
