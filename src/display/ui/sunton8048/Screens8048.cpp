@@ -187,45 +187,42 @@ void Sunton8048UI::buildWorkspaceShell() {
     lv_obj_set_flex_flow(workspaceScreen, LV_FLEX_FLOW_ROW);
 
     // 1. Left Slim Navigation Rail (68 x 480)
-    lv_obj_t *rail = ui8048::makeFlexCol(workspaceScreen, RAIL_W, SCREEN_H, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_ver(rail, 6, 0);
+    lv_obj_t *rail = ui8048::makeFlexCol(workspaceScreen, RAIL_W, SCREEN_H, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_ver(rail, 4, 0);
 
     struct NavDef {
         Screen8048 screen;
         const char *icon;
         const char *label;
-        bool util;
     };
     const NavDef defs[7] = {
-        {Screen8048::Brew, ui8048::icons::BREW, "Brew", false},
-        {Screen8048::Profiles, ui8048::icons::PROFILES, "Profiles", false},
-        {Screen8048::Steam, ui8048::icons::STEAM, "Steam", false},
-        {Screen8048::Water, ui8048::icons::WATER, "Water", false},
-        {Screen8048::Grind, ui8048::icons::GRIND, "Grind", false},
-        {Screen8048::Info, ui8048::icons::INFO, "Info", true},
-        {Screen8048::Standby, ui8048::icons::POWER, "Standby", true},
+        {Screen8048::Brew, ui8048::icons::BREW, "Brew"},
+        {Screen8048::Profiles, ui8048::icons::PROFILES, "Profiles"},
+        {Screen8048::Steam, ui8048::icons::STEAM, "Steam"},
+        {Screen8048::Water, ui8048::icons::WATER, "Water"},
+        {Screen8048::Grind, ui8048::icons::GRIND, "Grind"},
+        {Screen8048::Info, ui8048::icons::INFO, "Info"},
+        {Screen8048::Standby, ui8048::icons::POWER, "Standby"},
     };
 
     for (int i = 0; i < 7; i++) {
         if (i == 5) {
-            lv_obj_t *spacer = ui8048::makeBox(rail, RAIL_W, 1);
-            lv_obj_set_flex_grow(spacer, 1);
-            lv_obj_t *sepWrap = ui8048::makeFlexCol(rail, RAIL_W, 9, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-            dividers.push_back(ui8048::makeHLine(sepWrap, 36, pal.line));
+            dividers.push_back(ui8048::makeHLine(rail, 36, pal.line));
         }
         lv_obj_t *btn = lv_btn_create(rail);
         lv_obj_remove_style_all(btn);
         lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_size(btn, RAIL_W, defs[i].util ? 48 : 56);
+        lv_obj_set_size(btn, RAIL_W, 58);
+        lv_obj_set_ext_click_area(btn, 4);
         lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_row(btn, 4, 0);
+        lv_obj_set_style_pad_row(btn, 3, 0);
         lv_obj_set_style_border_side(btn, LV_BORDER_SIDE_LEFT, 0);
         lv_obj_set_style_border_width(btn, 0, 0);
         lv_obj_set_style_bg_color(btn, lv_color_hex(pal.bgAct), LV_PART_MAIN | LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
 
-        lv_obj_t *ico = ui8048::makeLabel(btn, defs[i].icon, &font_icons_18, pal.fg3);
+        lv_obj_t *ico = ui8048::makeLabel(btn, defs[i].icon, &font_icons_26, pal.fg3);
         lv_obj_t *lbl = ui8048::makeLabel(btn, defs[i].label, &font_sg_12, pal.fg3);
 
         navItems[i] = {defs[i].screen, btn, ico, lbl};
@@ -272,6 +269,26 @@ void Sunton8048UI::buildWorkspaceShell() {
     lv_obj_set_flex_grow(tbSpacer, 1);
 
     topbarTelemetry = ui8048::makeLabel(topbar, "", &font_mono_12, pal.fg);
+
+    topbarThemeBtn = lv_btn_create(topbar);
+    lv_obj_remove_style_all(topbarThemeBtn);
+    lv_obj_clear_flag(topbarThemeBtn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(topbarThemeBtn, 30, 30);
+    lv_obj_set_style_radius(topbarThemeBtn, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(topbarThemeBtn, lv_color_hex(pal.bgAct), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(topbarThemeBtn, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_ext_click_area(topbarThemeBtn, 8);
+    topbarThemeIcon = ui8048::makeLabel(topbarThemeBtn, ui8048::icons::SUN, &font_icons_15, pal.fg2);
+    lv_obj_center(topbarThemeIcon);
+    lv_obj_add_event_cb(
+        topbarThemeBtn,
+        [](lv_event_t *e) {
+            auto *ui = static_cast<Sunton8048UI *>(lv_event_get_user_data(e));
+            const int next = ui->controller->getSettings().getThemeMode() == 1 ? 0 : 1;
+            ui->onSetThemeMode(next);
+        },
+        LV_EVENT_CLICKED, this);
+
     topbarUpdateIcon = ui8048::makeLabel(topbar, ui8048::icons::UPDATE, &font_icons_15, pal.copper);
     lv_obj_add_flag(topbarUpdateIcon, LV_OBJ_FLAG_HIDDEN);
     topbarLinkIcon = ui8048::makeLabel(topbar, ui8048::icons::LINK, &font_icons_15, pal.fg2);
@@ -955,7 +972,27 @@ void Sunton8048UI::buildInfoPage(lv_obj_t *parent) {
     addRow("Web UI", &font_mono_12, pal.press, &infoUrlKey, &infoUrlVal, true);
     addRow("Display", &font_mono_12, pal.fg, &infoDisplayKey, &infoDisplayVal, true);
     addRow("Controller", &font_mono_12, pal.fg, &infoControllerKey, &infoControllerVal, true);
+
+    lv_obj_t *themeRow = ui8048::makeFlexRow(left, 386, 48, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, 12);
+    infoThemeKey = ui8048::makeLabel(themeRow, "Theme", &font_sg_12, pal.fg2);
+    lv_obj_t *themeTabs = ui8048::makeFlexRow(themeRow, LV_SIZE_CONTENT, 30, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 18);
+    infoThemeDarkTab = makeUnderlineTab(themeTabs, "Dark", pal);
+    infoThemeLightTab = makeUnderlineTab(themeTabs, "Light", pal);
+    lv_obj_set_ext_click_area(infoThemeDarkTab, 10);
+    lv_obj_set_ext_click_area(infoThemeLightTab, 10);
+    lv_obj_add_event_cb(
+        infoThemeDarkTab,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onSetThemeMode(0); },
+        LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(
+        infoThemeLightTab,
+        [](lv_event_t *e) { static_cast<Sunton8048UI *>(lv_event_get_user_data(e))->onSetThemeMode(1); },
+        LV_EVENT_CLICKED, this);
+
     infoUpdateRow = addRow("Update", &font_sg_14, pal.copper, &infoUpdateKey, &infoUpdateVal, false);
+    lv_obj_set_style_border_side(infoUpdateRow, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(infoUpdateRow, 1, 0);
+    lv_obj_set_style_border_color(infoUpdateRow, lv_color_hex(pal.line), 0);
     lv_obj_add_flag(infoUpdateRow, LV_OBJ_FLAG_HIDDEN);
 
     dividers.push_back(ui8048::makeVLine(infoPage, CONTENT_H, pal.line));
@@ -1048,13 +1085,19 @@ void Sunton8048UI::applyThemeToWidgets() {
     lv_obj_set_style_text_color(welcomeQrCaption, lv_color_hex(pal.fg2), 0);
     ui8048::applyPillStyle(welcomeContinueBtn, pal);
 
-    // Topbar
+    // Rail & Topbar
+    for (int i = 0; i < 7; i++) {
+        if (navItems[i].btn)
+            lv_obj_set_style_bg_color(navItems[i].btn, lv_color_hex(pal.bgAct), LV_PART_MAIN | LV_STATE_PRESSED);
+    }
     lv_obj_set_style_text_color(topbarProfileLabel, lv_color_hex(pal.fg2), 0);
     lv_obj_set_style_bg_color(topbarWarnPill, lv_color_hex(pal.warnBg), 0);
     lv_obj_set_style_border_color(topbarWarnPill, lv_color_hex(pal.copper), 0);
     lv_obj_set_style_text_color(topbarWarnIcon, lv_color_hex(pal.copper), 0);
     lv_obj_set_style_text_color(topbarWarnText, lv_color_hex(pal.copper), 0);
     lv_obj_set_style_text_color(topbarTelemetry, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_bg_color(topbarThemeBtn, lv_color_hex(pal.bgAct), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(topbarThemeIcon, lv_color_hex(pal.fg2), 0);
     lv_obj_set_style_text_color(topbarUpdateIcon, lv_color_hex(pal.copper), 0);
     lv_obj_set_style_text_color(topbarClock, lv_color_hex(pal.fg), 0);
 
@@ -1166,6 +1209,11 @@ void Sunton8048UI::applyThemeToWidgets() {
     lv_obj_set_style_text_color(infoDisplayVal, lv_color_hex(pal.fg), 0);
     lv_obj_set_style_text_color(infoControllerKey, lv_color_hex(pal.fg2), 0);
     lv_obj_set_style_text_color(infoControllerVal, lv_color_hex(pal.fg), 0);
+    lv_obj_set_style_text_color(infoThemeKey, lv_color_hex(pal.fg2), 0);
+    const bool isLight = currentThemeMode == 1;
+    styleUnderlineTab(infoThemeDarkTab, !isLight, pal);
+    styleUnderlineTab(infoThemeLightTab, isLight, pal);
+    lv_obj_set_style_border_color(infoUpdateRow, lv_color_hex(pal.line), 0);
     lv_obj_set_style_text_color(infoUpdateKey, lv_color_hex(pal.fg2), 0);
     lv_obj_set_style_text_color(infoUpdateVal, lv_color_hex(pal.copper), 0);
     lv_obj_set_style_text_color(infoQrCaption, lv_color_hex(pal.fg2), 0);
@@ -1230,7 +1278,8 @@ void Sunton8048UI::updateTopbarAndRail() {
         ui8048::setTextIfChanged(topbarTelemetry, tbuf);
     }
 
-    // Status icons
+    // Status icons + 1-tap theme toggle (shows sun in dark mode, moon in light mode)
+    ui8048::setTextIfChanged(topbarThemeIcon, currentThemeMode == 1 ? ui8048::icons::MOON : ui8048::icons::SUN);
     if (updateAvailable)
         lv_obj_clear_flag(topbarUpdateIcon, LV_OBJ_FLAG_HIDDEN);
     else
@@ -1728,6 +1777,10 @@ void Sunton8048UI::updateInfoPage() {
     ui8048::setTextIfChanged(infoUrlVal, ip.c_str());
     ui8048::setTextIfChanged(infoDisplayVal, BUILD_GIT_VERSION);
     ui8048::setTextIfChanged(infoControllerVal, controller->getSystemInfo().version.c_str());
+
+    const bool isLight = settings.getThemeMode() == 1;
+    styleUnderlineTab(infoThemeDarkTab, !isLight, pal);
+    styleUnderlineTab(infoThemeLightTab, isLight, pal);
 
     if (updateAvailable) {
         lv_obj_clear_flag(infoUpdateRow, LV_OBJ_FLAG_HIDDEN);

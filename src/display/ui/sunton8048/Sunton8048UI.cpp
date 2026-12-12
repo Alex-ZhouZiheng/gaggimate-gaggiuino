@@ -257,6 +257,13 @@ void Sunton8048UI::onSelectNav(Screen8048 target) {
     }
 }
 
+void Sunton8048UI::onSetThemeMode(int mode) {
+    const int clamped = mode == 1 ? 1 : 0;
+    controller->getSettings().setThemeMode(clamped);
+    applyTheme();
+    rerender = true;
+}
+
 void Sunton8048UI::onTareAll() {
     SmartDose.onTare(true);
     SmartDose.onTare(false);

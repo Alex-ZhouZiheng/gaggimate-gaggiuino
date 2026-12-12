@@ -107,6 +107,7 @@ class Sunton8048UI {
     void reloadProfiles() { profileLoaded = 0; }
     void onWakeup();
     void onSelectNav(Screen8048 target);
+    void onSetThemeMode(int mode);
     void onTareAll();
     void onProfileLoadClicked();
 
@@ -210,6 +211,8 @@ class Sunton8048UI {
     lv_obj_t *topbarWarnIcon = nullptr;
     lv_obj_t *topbarWarnText = nullptr;
     lv_obj_t *topbarTelemetry = nullptr;
+    lv_obj_t *topbarThemeBtn = nullptr;
+    lv_obj_t *topbarThemeIcon = nullptr;
     lv_obj_t *topbarLinkIcon = nullptr;
     lv_obj_t *topbarWifiIcon = nullptr;
     lv_obj_t *topbarUpdateIcon = nullptr;
@@ -346,6 +349,9 @@ class Sunton8048UI {
     lv_obj_t *infoDisplayVal = nullptr;
     lv_obj_t *infoControllerKey = nullptr;
     lv_obj_t *infoControllerVal = nullptr;
+    lv_obj_t *infoThemeKey = nullptr;
+    lv_obj_t *infoThemeDarkTab = nullptr;
+    lv_obj_t *infoThemeLightTab = nullptr;
     lv_obj_t *infoUpdateRow = nullptr;
     lv_obj_t *infoUpdateKey = nullptr;
     lv_obj_t *infoUpdateVal = nullptr;
