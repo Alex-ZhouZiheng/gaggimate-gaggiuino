@@ -24,14 +24,15 @@ void ArcGauge::create(lv_obj_t *parent, lv_coord_t size, float minVal, float max
     lv_obj_add_event_cb(container, drawCb, LV_EVENT_DRAW_MAIN, this);
 
     const bool large = size >= 180;
-    const lv_font_t *valFont = large ? &font_mono_48 : &font_mono_22;
+    const bool medium = !large && size >= 148;
+    const lv_font_t *valFont = large ? &font_mono_48 : (medium ? &font_mono_28 : &font_mono_22);
     const lv_font_t *subFont = &font_sg_12;
 
     valueLabel = makeLabel(container, "--", valFont, pal.fg);
-    lv_obj_align(valueLabel, LV_ALIGN_CENTER, 0, large ? -8 : -5);
+    lv_obj_align(valueLabel, LV_ALIGN_CENTER, 0, large ? -8 : (medium ? -6 : -5));
 
     unitLabel = makeLabel(container, unit, subFont, pal.fg2);
-    lv_obj_align(unitLabel, LV_ALIGN_CENTER, 0, large ? 28 : 15);
+    lv_obj_align(unitLabel, LV_ALIGN_CENTER, 0, large ? 28 : (medium ? 20 : 15));
 
     captionLabel = makeLabel(container, label, subFont, pal.fg2);
     lv_obj_align(captionLabel, LV_ALIGN_BOTTOM_MID, 0, large ? -4 : -2);
@@ -87,9 +88,10 @@ void ArcGauge::onDraw(lv_draw_ctx_t *drawCtx) {
     const lv_coord_t h = lv_area_get_height(&coords);
     const lv_coord_t cx = coords.x1 + w / 2;
     const lv_coord_t cy = coords.y1 + h / 2 + 2;
-    const float r = static_cast<float>(LV_MIN(w, h)) * 0.41f;
     const bool large = gaugeSize >= 180;
-    const lv_coord_t arcWidth = large ? 6 : 5;
+    const bool medium = !large && gaugeSize >= 148;
+    const float r = static_cast<float>(LV_MIN(w, h)) * (medium ? 0.43f : 0.41f);
+    const lv_coord_t arcWidth = (large || medium) ? 6 : 5;
 
     // 1. 25 subtle radial scale ticks inside the arc track
     lv_draw_line_dsc_t tickDsc;
@@ -104,7 +106,7 @@ void ArcGauge::onDraw(lv_draw_ctx_t *drawCtx) {
         const float deg = START_DEG + (static_cast<float>(i) / 24.0f) * SWEEP_DEG;
         const float rad = deg * DEG2RAD;
         const bool major = (i % 6) == 0;
-        const float len = major ? (large ? 11.0f : 7.0f) : (large ? 6.0f : 4.0f);
+        const float len = major ? (large ? 11.0f : (medium ? 8.0f : 7.0f)) : (large ? 6.0f : (medium ? 5.0f : 4.0f));
         const float rIn = rOut - len;
         tickDsc.width = major ? 2 : 1;
         const lv_point_t p1 = {static_cast<lv_coord_t>(lroundf(cx + rIn * cosf(rad))),

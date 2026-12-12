@@ -74,6 +74,37 @@ void WebUIPlugin::setup(Controller *_controller, PluginManager *_pluginManager) 
     wsHandler.onOtaStart([this](JsonDocument &request) { handleOTAStart(request); });
     wsHandler.setUpdateAvailableProvider([this] { return ota->isUpdateAvailable() || ota->isUpdateAvailable(true); });
 
+    // On-screen OTA triggers via PluginManager (executed on WebUIPlugin::loop())
+    pluginManager->on("ota:update:check", [this](Event const &event) {
+        const String channel = event.getString("channel");
+        if (!channel.isEmpty()) {
+            const String normalized = channel == "latest" ? "latest" : "nightly";
+            controller->getSettings().setOTAChannel(normalized);
+            std::lock_guard<std::mutex> guard(otaMutex);
+            ota->setReleaseUrl(RELEASE_URL + (normalized == "latest" ? "latest" : "tag/nightly"));
+        }
+        if (!serverRunning || updating.load() || controller->isActive()) {
+            Event infoEv;
+            infoEv.id = "ota:update:info";
+            infoEv.setString("latest", ota->getCurrentVersion());
+            infoEv.setInt("display", ota->isUpdateAvailable(false) ? 1 : 0);
+            infoEv.setInt("controller", ota->isUpdateAvailable(true) ? 1 : 0);
+            pluginManager->trigger(infoEv);
+            return;
+        }
+        checkRequested.store(true);
+    });
+    pluginManager->on("ota:update:request", [this](Event const &event) {
+        if (updating.load() || controller->isActive()) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> guard(otaMutex);
+            updateComponent = event.getString("component");
+        }
+        updating.store(true);
+    });
+
     setupServer();
 }
 
@@ -81,15 +112,20 @@ void WebUIPlugin::loop() {
 #if defined(GM_GAGGIUINO_TOOLS) && GM_GAGGIUINO_TOOLS
     gaggiuinoTools.loop();
 #endif
-    if (updating) {
+    if (updating.load()) {
+        String component;
+        {
+            std::lock_guard<std::mutex> guard(otaMutex);
+            component = updateComponent;
+        }
         // Pass which component is being flashed: a controller update streams the
         // firmware over the controller link (BLE wants low latency), a display update
         // is over Wi-Fi (wants BLE to stay out of the radio's way). "" = both.
-        pluginManager->trigger("ota:update:start", "component", updateComponent);
-        ota->update(updateComponent != "display", updateComponent != "controller",
+        pluginManager->trigger("ota:update:start", "component", component);
+        ota->update(component != "display", component != "controller",
                     controller->getClientController()->getOtaSender());
         pluginManager->trigger("ota:update:end");
-        updating = false;
+        updating.store(false);
     }
     if (!serverRunning) {
         return;
@@ -99,9 +135,21 @@ void WebUIPlugin::loop() {
     // must not have the control loop stalled for the duration of the handshake, nor compete
     // with it for memory. isActive() is the reliable "a process is running" signal. Subtraction
     // (not now > last + interval) keeps the interval check millis()-rollover-safe.
-    if (!controller->isActive() && (lastUpdateCheck == 0 || now - lastUpdateCheck > UPDATE_CHECK_INTERVAL)) {
-        ota->checkForUpdates();
-        pluginManager->trigger("ota:update:status", "value", ota->isUpdateAvailable() || ota->isUpdateAvailable(true));
+    if (!controller->isActive() &&
+        (checkRequested.exchange(false) || lastUpdateCheck == 0 || now - lastUpdateCheck > UPDATE_CHECK_INTERVAL)) {
+        {
+            std::lock_guard<std::mutex> guard(otaMutex);
+            ota->checkForUpdates();
+        }
+        const bool dispAvail = ota->isUpdateAvailable(false);
+        const bool ctrlAvail = ota->isUpdateAvailable(true);
+        pluginManager->trigger("ota:update:status", "value", dispAvail || ctrlAvail);
+        Event infoEv;
+        infoEv.id = "ota:update:info";
+        infoEv.setString("latest", ota->getCurrentVersion());
+        infoEv.setInt("display", dispAvail ? 1 : 0);
+        infoEv.setInt("controller", ctrlAvail ? 1 : 0);
+        pluginManager->trigger(infoEv);
         lastUpdateCheck = now;
         updateOTAStatus(ota->getCurrentVersion());
     }
@@ -312,12 +360,15 @@ void WebUIPlugin::handleOTASettings(JsonDocument &request) {
 }
 
 void WebUIPlugin::handleOTAStart(JsonDocument &request) {
-    updating = true;
-    if (request["cp"].is<String>()) {
-        updateComponent = request["cp"].as<String>();
-    } else {
-        updateComponent = "";
+    {
+        std::lock_guard<std::mutex> guard(otaMutex);
+        if (request["cp"].is<String>()) {
+            updateComponent = request["cp"].as<String>();
+        } else {
+            updateComponent = "";
+        }
     }
+    updating.store(true);
 }
 
 // Booleans are only touched when present, so a partial POST keeps the rest (GM-214).
@@ -947,7 +998,7 @@ void WebUIPlugin::updateOTAStatus(const String &version) {
     doc["hardware"] = controller->getSystemInfo().hardware;
     doc["latestVersion"] = ota->getCurrentVersion();
     doc["channel"] = settings.getOTAChannel();
-    doc["updating"] = updating;
+    doc["updating"] = updating.load();
     // LittleFS usage metrics
     {
         size_t total = LittleFS.totalBytes();

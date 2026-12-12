@@ -4,7 +4,9 @@
 #define ELEGANTOTA_USE_ASYNC_WEBSERVER 1
 
 #include <DNSServer.h>
+#include <atomic>
 #include <memory>
+#include <mutex>
 
 #include "GitHubOTA.h"
 #include <ArduinoJson.h>
@@ -89,7 +91,9 @@ class WebUIPlugin : public Plugin {
 
     long lastUpdateCheck = 0;
     long lastDns = 0;
-    bool updating = false;
+    std::atomic<bool> updating{false};
+    std::atomic<bool> checkRequested{false};
+    std::mutex otaMutex;
     bool apMode = false;
     bool serverRunning = false;
     bool pluginHooksRegistered = false;

@@ -149,15 +149,43 @@ void Sunton8048UI::init() {
         rerender = true;
     });
     pluginManager->on("ota:update:start", [this](Event const &) {
+        otaUpdating = true;
+        otaChecking = false;
+        otaLastFailed = false;
+        otaPhase = 0;
+        otaProgress = 0;
+        actionModalKind = ActionModalKind::None;
+        tempModalTarget = TempModalTarget::None;
         rerender = true;
         changeScreen(Screen8048::Standby);
     });
+    pluginManager->on("ota:update:phase", [this](Event const &event) {
+        otaPhase = static_cast<uint8_t>(event.getInt("phase"));
+        if (otaPhase == 5) {
+            otaLastFailed = true;
+        }
+        rerender = true;
+    });
+    pluginManager->on("ota:update:progress", [this](Event const &event) {
+        otaProgress = event.getInt("progress");
+        rerender = true;
+    });
     pluginManager->on("ota:update:end", [this](Event const &) {
+        otaUpdating = false;
         rerender = true;
         changeScreen(Screen8048::Standby);
     });
     pluginManager->on("ota:update:status", [this](Event const &event) {
         updateAvailable = event.getInt("value") != 0;
+        rerender = true;
+    });
+    pluginManager->on("ota:update:info", [this](Event const &event) {
+        otaChecking = false;
+        otaCheckedOnce = true;
+        otaLatestVersion = event.getString("latest");
+        otaDisplayAvailable = event.getInt("display") != 0;
+        otaControllerAvailable = event.getInt("controller") != 0;
+        updateAvailable = otaDisplayAvailable || otaControllerAvailable;
         rerender = true;
     });
     pluginManager->on("controller:error", [this](Event const &) {
@@ -217,8 +245,8 @@ void Sunton8048UI::onWelcomeContinue() {
 }
 
 void Sunton8048UI::onWakeup() {
-    if (!controller->getClientController()->isConnected() || controller->getSystemInfo().protocolMismatch ||
-        !controller->isReady()) {
+    if (controller->isUpdating() || otaUpdating || !controller->getClientController()->isConnected() ||
+        controller->getSystemInfo().protocolMismatch || !controller->isReady()) {
         return;
     }
     changeScreen(Screen8048::Brew);
@@ -264,6 +292,44 @@ void Sunton8048UI::onSetThemeMode(int mode) {
     rerender = true;
 }
 
+void Sunton8048UI::onSetOtaChannel(const char *channel) {
+    if (channel == nullptr || otaUpdating)
+        return;
+    const String normalized = strcmp(channel, "latest") == 0 ? String("latest") : String("nightly");
+    if (controller->getSettings().getOTAChannel() == normalized)
+        return;
+    otaChecking = true;
+    otaLastFailed = false;
+    rerender = true;
+    pluginManager->trigger("ota:update:check", "channel", normalized);
+}
+
+void Sunton8048UI::onOtaCheckClicked() {
+    if (!wifiConnected || otaUpdating || otaChecking)
+        return;
+    otaChecking = true;
+    otaLastFailed = false;
+    rerender = true;
+    pluginManager->trigger("ota:update:check");
+}
+
+void Sunton8048UI::onOtaUpdateClicked() {
+    if (!wifiConnected || !updateAvailable || otaUpdating || controller->isActive())
+        return;
+    actionModalKind = ActionModalKind::InstallOta;
+    rerender = true;
+}
+
+void Sunton8048UI::onOtaUpdateConfirmed() {
+    closeActionModal();
+    if (!wifiConnected || otaUpdating || controller->isActive())
+        return;
+    otaLastFailed = false;
+    controller->onOTAUpdate();
+    pluginManager->trigger("ota:update:request", "component", String(""));
+    rerender = true;
+}
+
 void Sunton8048UI::onTareAll() {
     SmartDose.onTare(true);
     SmartDose.onTare(false);
@@ -273,6 +339,22 @@ void Sunton8048UI::onTareAll() {
     BLEScales.tare();
 #endif
     rerender = true;
+}
+
+bool Sunton8048UI::canDeleteProfile(const String &id) const {
+    if (id.isEmpty() || profileManager == nullptr || ProfileManager::isSystemProfile(id))
+        return false;
+    int nonSystemCount = 0;
+    for (const auto &cand : favoritedProfileIds) {
+        if (!ProfileManager::isSystemProfile(cand) && ++nonSystemCount > 1)
+            return true;
+    }
+    nonSystemCount = 0;
+    for (const auto &cand : profileManager->listProfiles()) {
+        if (!ProfileManager::isSystemProfile(cand) && ++nonSystemCount > 1)
+            return true;
+    }
+    return false;
 }
 
 void Sunton8048UI::onProfileLoadClicked() {
@@ -288,6 +370,202 @@ void Sunton8048UI::onProfileLoadClicked() {
     }
     changeScreen(Screen8048::Brew);
 }
+
+void Sunton8048UI::onProfileDeleteClicked() {
+    if (profileManager == nullptr)
+        return;
+    String id;
+    String label;
+    bool canDel = false;
+    {
+        std::lock_guard<std::mutex> guard(profilesMutex);
+        if (previewProfileIdx >= 0 && previewProfileIdx < static_cast<int>(favoritedProfileIds.size())) {
+            id = favoritedProfileIds[previewProfileIdx];
+            label = favoritedProfiles[previewProfileIdx].label;
+            canDel = canDeleteProfile(id);
+        }
+    }
+    if (!canDel)
+        return;
+    pendingDeleteProfileId = id;
+    pendingDeleteProfileLabel = label;
+    pendingDeleteIsActive = (id == profileManager->getSelectedProfile().id);
+    actionModalKind = ActionModalKind::DeleteProfile;
+    rerender = true;
+}
+
+void Sunton8048UI::onProfileDeleteConfirmed() {
+    const String id = pendingDeleteProfileId;
+    closeActionModal();
+    if (id.isEmpty() || profileManager == nullptr || ProfileManager::isSystemProfile(id))
+        return;
+
+    if (id == profileManager->getSelectedProfile().id) {
+        String fallbackId;
+        {
+            std::lock_guard<std::mutex> guard(profilesMutex);
+            for (const auto &cand : favoritedProfileIds) {
+                if (cand != id && !ProfileManager::isSystemProfile(cand)) {
+                    fallbackId = cand;
+                    break;
+                }
+            }
+        }
+        if (fallbackId.isEmpty()) {
+            for (const auto &cand : profileManager->listProfiles()) {
+                if (cand != id && !ProfileManager::isSystemProfile(cand)) {
+                    fallbackId = cand;
+                    break;
+                }
+            }
+        }
+        if (fallbackId.isEmpty())
+            return;
+        profileManager->selectProfile(fallbackId);
+        profileDirty = false;
+    }
+
+    if (profileManager->deleteProfile(id)) {
+        renderedProfilesGen = -1;
+        reloadProfiles();
+    }
+    rerender = true;
+}
+
+void Sunton8048UI::onActionModalConfirmed() {
+    if (actionModalKind == ActionModalKind::DeleteProfile) {
+        onProfileDeleteConfirmed();
+    } else if (actionModalKind == ActionModalKind::InstallOta) {
+        onOtaUpdateConfirmed();
+    }
+}
+
+void Sunton8048UI::closeActionModal() {
+    actionModalKind = ActionModalKind::None;
+    pendingDeleteProfileId = "";
+    pendingDeleteProfileLabel = "";
+    pendingDeleteIsActive = false;
+    rerender = true;
+}
+
+void Sunton8048UI::openTempModal(TempModalTarget target) {
+    tempModalTarget = target;
+    if (target == TempModalTarget::Steam) {
+        tempModalMin = 100;
+        tempModalMax = MAX_TEMP;
+        const float cur = dualBoiler ? controller->getTargetSteamTemp() : controller->getTargetTemp();
+        tempModalValue = LV_CLAMP(tempModalMin, static_cast<int>(lroundf(cur)), tempModalMax);
+    } else if (target == TempModalTarget::Water) {
+        tempModalMin = MIN_TEMP;
+        tempModalMax = 100;
+        tempModalValue = LV_CLAMP(tempModalMin, static_cast<int>(lroundf(controller->getTargetTemp())), tempModalMax);
+    } else {
+        tempModalMin = MIN_TEMP;
+        tempModalMax = 110;
+        tempModalValue = LV_CLAMP(tempModalMin, static_cast<int>(lroundf(controller->getTargetTemp())), tempModalMax);
+    }
+    if (tempSlider) {
+        lv_slider_set_range(tempSlider, tempModalMin, tempModalMax);
+        lv_slider_set_value(tempSlider, tempModalValue, LV_ANIM_OFF);
+    }
+    rerender = true;
+}
+
+void Sunton8048UI::setTempModalValue(int temp) {
+    tempModalValue = LV_CLAMP(tempModalMin, temp, tempModalMax);
+    if (tempSlider && lv_slider_get_value(tempSlider) != tempModalValue) {
+        lv_slider_set_value(tempSlider, tempModalValue, LV_ANIM_OFF);
+    }
+    char vbuf[16];
+    snprintf(vbuf, sizeof(vbuf), "%d°C", tempModalValue);
+    ui8048::setTextIfChanged(tempValueLbl, vbuf);
+}
+
+void Sunton8048UI::applyTempModal() {
+    const TempModalTarget tgt = tempModalTarget;
+    const int val = tempModalValue;
+    tempModalTarget = TempModalTarget::None;
+    if (tgt == TempModalTarget::Steam && dualBoiler) {
+        const int clamped = LV_CLAMP(MIN_TEMP, val, MAX_TEMP);
+        controller->getSettings().setTargetSteamTemp(clamped);
+        pluginManager->trigger("boiler:targetSteamTemperature:change", "value", static_cast<float>(clamped));
+    } else if (tgt != TempModalTarget::None) {
+        const float clamped = static_cast<float>(LV_CLAMP(MIN_TEMP, val, MAX_TEMP));
+        controller->setTargetTemp(clamped);
+        if (tgt == TempModalTarget::Brew) {
+            markProfileDirty();
+        }
+    }
+    rerender = true;
+}
+
+void Sunton8048UI::closeTempModal() {
+    tempModalTarget = TempModalTarget::None;
+    rerender = true;
+}
+
+void Sunton8048UI::adjustTempBy(int delta, bool forSteamPage, bool markBrewDirty) {
+    if (delta == 0)
+        return;
+    if (forSteamPage && dualBoiler) {
+        const int cur = static_cast<int>(lroundf(controller->getTargetSteamTemp()));
+        const int next = LV_CLAMP(MIN_TEMP, cur + delta, MAX_TEMP);
+        controller->getSettings().setTargetSteamTemp(next);
+        pluginManager->trigger("boiler:targetSteamTemperature:change", "value", static_cast<float>(next));
+    } else {
+        const float cur = controller->getTargetTemp();
+        const float next = LV_CLAMP(static_cast<float>(MIN_TEMP), cur + static_cast<float>(delta), static_cast<float>(MAX_TEMP));
+        controller->setTargetTemp(next);
+        if (markBrewDirty) {
+            markProfileDirty();
+        }
+    }
+    rerender = true;
+}
+
+void Sunton8048UI::adjustBrewTargetBy(int steps) {
+    if (steps == 0)
+        return;
+    const int count = steps > 0 ? steps : -steps;
+    for (int i = 0; i < count; i++) {
+        if (steps < 0) {
+            if (profileManager != nullptr) {
+                const Profile &prof = profileManager->getSelectedProfile();
+                if (controller->isVolumetricAvailable() && prof.isVolumetric() && prof.getTotalVolume() <= 1.0f)
+                    break;
+            }
+            controller->lowerBrewTarget();
+        } else {
+            controller->raiseBrewTarget();
+        }
+    }
+    markProfileDirty();
+}
+
+#ifdef GAGGIMATE_SIM
+void Sunton8048UI::openDemoTempModal() { openTempModal(TempModalTarget::Brew); }
+
+void Sunton8048UI::openDemoDeleteProfileModal() {
+    pendingDeleteProfileId = "demo";
+    pendingDeleteProfileLabel = "Light Roast Blooming";
+    pendingDeleteIsActive = false;
+    actionModalKind = ActionModalKind::DeleteProfile;
+    rerender = true;
+}
+
+void Sunton8048UI::setDemoOtaState(bool avail, const char *latest, bool updatingNow, uint8_t phase, int progress) {
+    updateAvailable = avail;
+    otaDisplayAvailable = avail;
+    otaControllerAvailable = false;
+    otaCheckedOnce = true;
+    otaChecking = false;
+    otaLatestVersion = latest ? String(latest) : String("");
+    otaUpdating = updatingNow;
+    otaPhase = phase;
+    otaProgress = progress;
+    rerender = true;
+}
+#endif
 
 void Sunton8048UI::applyTheme() {
     const int newMode = controller->getSettings().getThemeMode();
@@ -306,6 +584,8 @@ void Sunton8048UI::handleScreenChange() {
 
     if (currentScreen == Screen8048::Brew)
         brewConfirmVisible = false;
+    actionModalKind = ActionModalKind::None;
+    tempModalTarget = TempModalTarget::None;
     if (targetScreen == Screen8048::Standby) {
         standbyEnterTime = ::millis();
     } else if (currentScreen == Screen8048::Standby) {
@@ -439,6 +719,8 @@ void Sunton8048UI::loop() {
                 break;
             }
             updateConfirmModal();
+            updateActionModal();
+            updateTempModal();
         }
     }
 

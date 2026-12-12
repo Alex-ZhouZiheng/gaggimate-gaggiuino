@@ -21,9 +21,12 @@ int main(int argc, char **argv) {
     bool apMode = false; // `--ap`: no Wi-Fi credentials, so setupWifi() falls back to the access point
 #ifdef GM_UI_LANDSCAPE_8048
     const char *initScreen = nullptr;
+    const char *initModal = nullptr;
     int initTheme = -1;
     bool demoScale = false;
     bool demoStartBrew = false;
+    bool demoOtaAvail = false;
+    bool demoOtaProg = false;
 #endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--ap") == 0)
@@ -36,12 +39,18 @@ int main(int argc, char **argv) {
 #ifdef GM_UI_LANDSCAPE_8048
         if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
             initScreen = argv[++i];
+        if (strcmp(argv[i], "--modal") == 0 && i + 1 < argc)
+            initModal = argv[++i];
         if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc)
             initTheme = atoi(argv[++i]);
         if (strcmp(argv[i], "--scale") == 0)
             demoScale = true;
         if (strcmp(argv[i], "--brew") == 0)
             demoStartBrew = true;
+        if (strcmp(argv[i], "--ota-avail") == 0)
+            demoOtaAvail = true;
+        if (strcmp(argv[i], "--ota-prog") == 0)
+            demoOtaProg = true;
 #endif
     }
 
@@ -133,6 +142,20 @@ int main(int argc, char **argv) {
             brewTriggered = true;
             controller.setMode(MODE_BREW);
             controller.activate(true);
+        }
+        static bool modalApplied = false;
+        if (ui && !modalApplied && millis() - start >= 1200) {
+            modalApplied = true;
+            if (demoOtaAvail)
+                ui->setDemoOtaState(true, "1.10.2-gaggiuino.1", false, 0, 0);
+            if (demoOtaProg)
+                ui->setDemoOtaState(true, "1.10.2-gaggiuino.1", true, 1, 64);
+            if (initModal != nullptr) {
+                if (strcmp(initModal, "temp") == 0)
+                    ui->openDemoTempModal();
+                else if (strcmp(initModal, "delete") == 0)
+                    ui->openDemoDeleteProfileModal();
+            }
         }
 #endif
         gm_web_pump(); // service the embedded WebUI HTTP/WS server

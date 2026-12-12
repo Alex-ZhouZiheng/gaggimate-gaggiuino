@@ -15,6 +15,7 @@ LV_FONT_DECLARE(font_sg_30);
 LV_FONT_DECLARE(font_mono_12);
 LV_FONT_DECLARE(font_mono_16);
 LV_FONT_DECLARE(font_mono_22);
+LV_FONT_DECLARE(font_mono_28);
 LV_FONT_DECLARE(font_mono_36);
 LV_FONT_DECLARE(font_mono_48);
 LV_FONT_DECLARE(font_mono_72);
@@ -53,4 +54,6 @@ constexpr const char *UPDATE = "\xEE\x85\x85";    // U+E145 refresh-cw
 constexpr const char *BT = "\xEE\x81\x9C";        // U+E05C bluetooth
 constexpr const char *SUN = "\xEE\x85\xB8";       // U+E178 sun
 constexpr const char *MOON = "\xEE\x84\x9E";      // U+E11E moon
+constexpr const char *TRASH = "\xEE\x86\x8E";     // U+E18E trash-2
+constexpr const char *DOWNLOAD = "\xEE\x82\xB2";  // U+E0B2 download
 } // namespace ui8048::icons
