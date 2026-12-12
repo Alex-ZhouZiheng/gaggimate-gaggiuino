@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -49,7 +49,7 @@ jobs:
             new_install_prompt_erase: false, new_install_improv_wait_time: 0,
             builds: [{chipFamily: "ESP32-S3", parts: [{path: $bin, offset: 0}]}]
           }' > "$dir/manifest.json"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: flasher
 
@@ -65,4 +65,4 @@ jobs:
     steps:
       - name: Deploy screen flasher
         id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
